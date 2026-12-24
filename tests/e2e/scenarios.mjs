@@ -862,6 +862,41 @@ export default [
     },
   },
   {
+    name: 'regress: money and slices lie on top of the scanner and the order mat, not inside them',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        sandbox();
+        stand(0, 2.6, 0);
+        const ray = new THREE.Raycaster();
+        const hidden = [];
+        let looked = 0;
+        for (const id of ['cash', 'cheese', 'tomato', 'lettuce'])
+          for (const [x, z] of [[0.42, 1.64], [0.36, 1.58], [0.5, 1.7], [0.42, 1.8], [-0.98, 1.63], [-1.12, 1.72], [-0.98, 1.44]]) {
+            const it = item(id, x, 1.0, z);
+            run(1.2);
+            // three.js remembers where instances were the first time anything asked.
+            game.scene.traverse((o) => o.isInstancedMesh && (o.boundingSphere = null));
+            const w = it.def.shape.w ?? it.def.shape.r * 1.3;
+            const d = it.def.shape.d ?? w;
+            for (const a of [-0.35, 0, 0.35])
+              for (const b of [-0.35, 0, 0.35]) {
+                const p = new THREE.Vector3(a * w, 0, b * d).applyQuaternion(new THREE.Quaternion().copy(it.ent.body.rotation())).add(it.pos);
+                // Straight down on it, as somebody leaning over the counter would look.
+                ray.set(p.clone().setY(p.y + 0.12), new THREE.Vector3(0, -1, 0));
+                ray.far = 0.2;
+                const hit = ray.intersectObjects(game.scene.children, true).find((h) => h.object.visible && h.object.isMesh);
+                looked++;
+                if (!hit?.object.isInstancedMesh) hidden.push(`${id} at ${x},${z}`);
+              }
+            game.items.remove(it);
+          }
+        return { looked, hidden: hidden.length, where: [...new Set(hidden)] };
+      });
+      assert.equal(r.looked, 252);
+      assert.deepEqual(r.where, []);
+    },
+  },
+  {
     name: 'guide: keeps quiet unless you are stuck, points at what is behind you, and can be turned off',
     run: async (page) => {
       const r = await page.evaluate(() => {

@@ -99,11 +99,11 @@ export class Stations {
     const Y = TOP;
     const solid = (x: number, y: number, z: number, w: number, h: number, d: number) => g.physics.staticBox(x, y, z, w, h, d);
 
-    // Serving mat, scanner glass, drop zone marks.
-    p.push(at(box(0.54, 0.012, 0.42, 0x23272b, 0.004), -0.98, Y + 0.006, 1.63), at(box(0.5, 0.014, 0.38, 0xef6a3d), -0.98, Y + 0.006, 1.63), at(box(0.46, 0.016, 0.34, 0x2f353a), -0.98, Y + 0.006, 1.63));
-    p.push(at(box(0.36, 0.012, 0.36, 0x9aa7ab, 0.004), 0.42, Y + 0.006, 1.64), at(box(0.27, 0.016, 0.27, 0x0d1417), 0.42, Y + 0.006, 1.64));
+    // Serving mat, scanner glass, drop zone marks. All but flush: things rest on the counter itself, and a banknote is thin.
+    p.push(at(box(0.54, 0.012, 0.42, 0x23272b, 0.004), -0.98, Y - 0.004, 1.63), at(box(0.5, 0.014, 0.38, 0xef6a3d), -0.98, Y - 0.004, 1.63), at(box(0.46, 0.016, 0.34, 0x2f353a), -0.98, Y - 0.004, 1.63));
+    p.push(at(box(0.36, 0.012, 0.36, 0x9aa7ab, 0.004), 0.42, Y - 0.004, 1.64), at(box(0.27, 0.016, 0.27, 0x0d1417), 0.42, Y - 0.004, 1.64));
     const glow: THREE.BufferGeometry[] = [];
-    for (const r of [0, Math.PI / 4, -Math.PI / 4]) glow.push(at(box(0.24, 0.002, 0.008, 0xff2a2a), 0.42, Y + 0.0155, 1.64, 0, r));
+    for (const r of [0, Math.PI / 4, -Math.PI / 4]) glow.push(at(box(0.24, 0.002, 0.008, 0xff2a2a), 0.42, Y + 0.0035, 1.64, 0, r));
 
     // Register.
     const R = SPOT.register;
@@ -331,7 +331,7 @@ export class Stations {
       const q = new THREE.PlaneGeometry(0.3, 0.047);
       const uv = q.getAttribute('uv');
       for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - (i + 1 - uv.getY(k)) / names.length);
-      return q.rotateX(-Math.PI / 2).rotateY(turn).translate(x, Y + (i ? 0.003 : 0.0155), z);
+      return q.rotateX(-Math.PI / 2).rotateY(turn).translate(x, Y + (i ? 0.003 : 0.0055), z);
     });
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
