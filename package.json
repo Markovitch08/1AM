@@ -1,0 +1,30 @@
+{
+  "name": "1am",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "A WebXR night-shift convenience store brawler.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "npm run build && node tests/e2e/run.mjs"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/bungee": "^5.3.1",
+    "@fontsource/vt323": "^5.3.1",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "iwer": "^2.10.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,493 @@
+import * as THREE from 'three';
+import { g } from '../core/ctx';
+import { clamp, damp, rand, smooth, wrapPi, type V3 } from '../core/util';
+import type { Hand } from '../player/hand';
+import type { Item } from '../world/items';
+import { inPit } from '../world/layout';
+import type { Pt } from '../world/nav';
+import { P, type Expr, type Look } from './look';
+import { ACT_TIME, animate, newPose, type Act, type Stance } from './pose';
+import { Rig } from './rig';
+
+export type HitSource = 'fist' | 'item' | 'world' | 'blast' | 'heat' | 'char';
+export type Body = 'up' | 'down' | 'rising' | 'out';
+
+/** What decides what a character does. The character itself only knows how. */
+export interface Brain {
+  think(dt: number): void;
+  hurt(dmg: number, src: HitSource, part: number): void;
+  out(): void;
+  grabbed(): void;
+  sauced?(id: string): void;
+  scanned?(): void;
+}
+
+export interface CharSpec {
+  name: string;
+  look: Look;
+  human: boolean;
+  hp: number;
+  speed: number;
+  pitch: number;
+  stance: Stance;
+}
+
+const _v = new THREE.Vector3();
+const _w = new THREE.Vector3();
+
+export class Character {
+  rig: Rig;
+  brain!: Brain;
+  name: string;
+  human: boolean;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  pitch: number;
+  stance: Stance;
+  /** Root position on the floor. */
+  pos = new THREE.Vector3();
+  yaw = 0;
+  body: Body = 'up';
+  /** Still in the world. */
+  alive = true;
+  /** Ghosts between solid phases cannot be touched. */
+  phased = false;
+  frozen = false;
+  mood: 'calm' | 'angry' | 'wrong' = 'calm';
+  expr: Expr = 'calm';
+  face: V3 | null = null;
+  walkMul = 1;
+  thrownAt = -9;
+  lastHurt = -9;
+  /** Ignore the world's pose drive while the player has hold of it. */
+  private held = 0;
+  private path: Pt[] = [];
+  private goal: Pt | null = null;
+  private repath = 0;
+  private walked = rand(9);
+  private speedNow = 0;
+  private act: Act = 'none';
+  private actT = 0;
+  private downT = 0;
+  private rise = 1;
+  private stun = 0;
+  private wobble = 0;
+  private hurtT = 0;
+  private talkT = 0;
+  private blinkT = rand(1, 4);
+  private pose = newPose();
+  private headYaw = 0;
+  private headPitch = 0;
+  private hop: { t: number; from: Pt; to: Pt } | null = null;
+  private lastHit = new Map<string, number>();
+  private struck = false;
+  readonly seed = rand(10);
+  readonly eyes: boolean;
+
+  constructor(readonly slot: number, spec: CharSpec, at: Pt, yaw: number, eyes = false) {
+    this.name = spec.name;
+    this.human = spec.human;
+    this.hp = this.maxHp = spec.hp;
+    this.speed = spec.speed;
+    this.pitch = spec.pitch;
+    this.stance = spec.stance;
+    this.pos.set(at.x, 0, at.z);
+    this.yaw = yaw;
+    this.eyes = eyes;
+    this.rig = new Rig(this, slot, spec.look, this.pos, yaw, eyes);
+  }
+
+  get out() {
+    return this.body === 'out';
+  }
+  get standing() {
+    return this.body === 'up';
+  }
+  get busy() {
+    return this.act !== 'none' || !!this.hop;
+  }
+  get acting() {
+    return this.act;
+  }
+  /** 0 to 1 through the current action. */
+  get actK() {
+    return this.act === 'none' ? 0 : this.actT / ACT_TIME[this.act];
+  }
+  get reach() {
+    return this.rig.dims.ua + this.rig.dims.la + 0.3;
+  }
+  get inPit() {
+    return inPit(this.pos.x, this.pos.z);
+  }
+  get flying() {
+    return g.time - this.thrownAt < 1.6;
+  }
+
+  // ---- Orders from the brain ----
+  goTo(p: Pt | null) {
+    if (p && this.goal && Math.hypot(p.x - this.goal.x, p.z - this.goal.z) < 0.15) return;
+    this.goal = p && { x: p.x, z: p.z };
+    this.repath = 0;
+    if (!p) this.path = [];
+  }
+  /** False when there is no walkable route. */
+  canReach(p: Pt) {
+    return g.nav.path(this.pos, p) !== null;
+  }
+  near(p: Pt, d: number) {
+    return Math.hypot(p.x - this.pos.x, p.z - this.pos.z) < d;
+  }
+  play(a: Act) {
+    if (!this.standing || this.hop) return;
+    this.act = a;
+    this.actT = 0;
+    this.struck = false;
+  }
+  /** True once per swing, the first time it is asked during the strike window. */
+  strikeOnce() {
+    if (this.struck) return false;
+    this.struck = true;
+    return true;
+  }
+  jump(to: Pt) {
+    this.act = 'vault';
+    this.actT = 0;
+    this.hop = { t: 0, from: { x: this.pos.x, z: this.pos.z }, to };
+    this.goTo(null);
+  }
+  say(text: string, o: { mood?: Character['mood']; secs?: number } = {}) {
+    if (!text || this.out) return;
+    const mood = o.mood ?? this.mood;
+    const len = g.sfx.babble(this.head(_v), text, this.pitch, mood);
+    this.talkT = len;
+    g.ui.say(this, text, o.secs ?? clamp(1.6 + text.length * 0.052, 2.2, 6.5), mood, this.name);
+  }
+  get talking() {
+    return this.talkT > 0;
+  }
+  head(out: THREE.Vector3) {
+    return out.copy(this.rig.pos[P.HEAD]);
+  }
+
+  /** Swap to a different body on the spot. */
+  morph(look: Look, spec: Partial<CharSpec>, eyes = this.eyes) {
+    const at = this.pos.clone();
+    this.rig.dispose();
+    this.rig = new Rig(this, this.slot, look, at, this.yaw, eyes);
+    this.body = 'up';
+    this.rise = 1;
+    this.stun = 0;
+    Object.assign(this, spec);
+    if (spec.hp) this.maxHp = spec.hp;
+  }
+
+  // ---- Taking it ----
+  hit(part: number, dmg: number, dir: V3, power: number, src: HitSource) {
+    if (this.phased || !this.alive) return false;
+    const key = src;
+    if (g.time - (this.lastHit.get(key) ?? -9) < (src === 'world' ? 0.3 : 0.11)) return false;
+    this.lastHit.set(key, g.time);
+    const head = part === P.HEAD;
+    if (head) dmg *= 1.45;
+    const p = this.rig.pos[part];
+    const strong = clamp(power, 0.1, 1.6);
+
+    // The struck part goes slack first and the slack spreads.
+    const m = this.rig.muscle;
+    for (let i = 0; i < m.length; i++) {
+      const link = i === part ? 1 : i === 0 || part === 0 ? 0.6 : 0.25;
+      m[i] = Math.min(m[i], 1 - clamp(strong * link, 0, 0.92));
+    }
+    _v.set(dir.x, dir.y, dir.z).normalize();
+    if (src !== 'world' && src !== 'heat') {
+      const b = this.rig.bodies[part];
+      const lv = b.linvel();
+      const k = strong * (this.standing ? 3.4 : 4.6);
+      b.setLinvel({ x: lv.x + _v.x * k, y: lv.y + _v.y * k + strong * 0.6, z: lv.z + _v.z * k }, true);
+      const t = this.rig.bodies[0];
+      const tv = t.linvel();
+      t.setLinvel({ x: tv.x + _v.x * k * 0.45, y: tv.y + 0.2, z: tv.z + _v.z * k * 0.45 }, true);
+    }
+
+    if (this.human) {
+      g.fx.emit('spark', p, 5 + Math.round(strong * 8), 0xffe14f, 2 + strong * 2);
+    } else {
+      g.fx.emit('goo', p, 4 + Math.round(strong * 9), this.goo, 1.4 + strong * 2, _w.copy(_v).multiplyScalar(0.8));
+      if (strong > 0.7) g.fx.emit('spark', p, 5, 0xffffff, 3);
+    }
+    this.hurtT = 0.4;
+    this.wobble = Math.min(1, this.wobble + strong * 0.35);
+    if (this.out) return true;
+
+    this.lastHurt = g.time;
+    this.hp -= dmg;
+    this.stun += dmg;
+    if (this.hp <= 0) {
+      this.knockOut(_v, strong);
+      return true;
+    }
+    const tough = this.maxHp * 0.42 + 6;
+    if (this.stun > tough || src === 'blast' || (src === 'world' && dmg > 7)) this.knockDown(1.3 + rand(0.7));
+    else if (this.act !== 'vault') this.act = strong > 0.45 ? 'none' : this.act;
+    this.brain.hurt(dmg, src, part);
+    return true;
+  }
+  goo = 0x7dff6a;
+
+  knockDown(secs: number) {
+    if (this.out) return;
+    this.body = 'down';
+    this.downT = Math.max(this.downT, secs);
+    this.stun = 0;
+    this.act = 'none';
+    this.hop = null;
+  }
+  private knockOut(dir: THREE.Vector3, power: number) {
+    this.body = 'out';
+    this.act = 'none';
+    this.hop = null;
+    this.rig.muscle.fill(0);
+    this.rig.push(_w.copy(dir).multiplyScalar(1.5 + power * 2).setY(1.2 + power));
+    g.fx.slowmo = 0.42;
+    g.ui.hush(this);
+    this.brain.out();
+  }
+  /** Gentle continuous push (extinguisher, blasts of air). */
+  shove(dir: V3, k: number) {
+    _v.set(dir.x * k, dir.y * k * 0.5, dir.z * k);
+    this.rig.push(_v);
+    for (let i = 0; i < 10; i++) this.rig.muscle[i] = Math.max(0.2, this.rig.muscle[i] - k * 0.09);
+    this.wobble = Math.min(1, this.wobble + k * 0.05);
+    this.stun += k * 1.6;
+    if (this.stun > this.maxHp * 0.5) this.knockDown(1.4);
+  }
+  sauced(id: string) {
+    this.brain.sauced?.(id);
+  }
+
+  grabbedBy(_h: Hand, part: number) {
+    const fresh = this.held <= 0;
+    this.held = 0.12;
+    const m = this.rig.muscle;
+    for (let i = 0; i < m.length; i++) m[i] = Math.min(m[i], i === part ? 0 : 0.16);
+    if (this.standing || this.body === 'rising') {
+      this.body = 'down';
+      this.downT = 0.5;
+      this.act = 'none';
+      this.hop = null;
+    }
+    this.downT = Math.max(this.downT, 0.6);
+    if (fresh && !this.out) this.brain.grabbed();
+  }
+  letGo(v: THREE.Vector3 | null) {
+    this.held = 0;
+    if (!v) return;
+    // Thrown: the whole body leaves with the hand, with cartoon strength behind it.
+    const k = clamp(v.length() * 1.75, 0, 13.5);
+    _v.copy(v).setLength(k);
+    _v.y = _v.y * 0.7 + 1.5;
+    this.rig.setVel(_v);
+    this.rig.push(_w.set(0, 0, 0), 5);
+    this.rig.setVel(_v);
+    this.thrownAt = g.time;
+    if (!this.out) this.knockDown(1.9);
+    g.sfx.whoosh(this.pos, 1.4);
+  }
+
+  // ---- Every frame ----
+  update(dt: number) {
+    const torso = this.rig.pos[0];
+    this.held -= dt;
+    this.hurtT -= dt;
+    this.talkT -= dt;
+    this.stun = Math.max(0, this.stun - dt * 7);
+    this.wobble = Math.max(0, this.wobble - dt * 0.45);
+    if (this.act !== 'none') {
+      this.actT += dt;
+      if (this.actT >= ACT_TIME[this.act]) this.act = 'none';
+    }
+
+    if (this.body === 'out') {
+      this.rig.limits(dt);
+      this.pos.set(torso.x, 0, torso.z);
+      this.faceUpdate(dt);
+      return;
+    }
+    if (this.body === 'down') {
+      const m = this.rig.muscle;
+      for (let i = 0; i < m.length; i++) m[i] = Math.max(0, m[i] - dt * 7);
+      this.rig.limits(dt);
+      this.downT -= dt;
+      this.pos.set(torso.x, 0, torso.z);
+      this.speedNow = 0;
+      const v = this.rig.bodies[0].linvel();
+      if (this.downT <= 0 && this.held <= 0 && Math.hypot(v.x, v.y, v.z) < 1.4) {
+        this.body = 'rising';
+        this.rise = 0;
+        // Stand up somewhere there is room to.
+        const s = g.nav.path(this.pos, { x: this.pos.x + 0.01, z: this.pos.z });
+        if (s?.length) this.pos.set(s[0].x, 0, s[0].z);
+        m.fill(0.12);
+      }
+      if (torso.y < -3) this.rig.setVel(_v.set(0, 4, 0));
+      this.faceUpdate(dt);
+      return;
+    }
+
+    if (this.body === 'rising') {
+      this.rise += dt / 0.9;
+      if (this.rise >= 1) this.body = 'up';
+    } else this.brain.think(dt);
+    if (!this.rig.live) return;
+
+    this.travel(dt);
+
+    // Muscles recover; a body knocked off its mark drags its feet along with it.
+    const m = this.rig.muscle;
+    const cap = this.body === 'rising' ? smooth(0, 1, this.rise) : 1;
+    for (let i = 0; i < m.length; i++) m[i] = Math.min(cap, m[i] + dt * (this.body === 'rising' ? 1.3 : 1.7));
+
+    const yawTo = this.face ? Math.atan2(this.face.x - this.pos.x, this.face.z - this.pos.z) : this.yaw;
+    const lookAt = g.player.head;
+    const far = Math.hypot(lookAt.x - this.pos.x, lookAt.z - this.pos.z);
+    const watch = this.frozen ? 0 : far < 5 ? 1 : 0;
+    const wantYaw = watch ? clamp(wrapPi(Math.atan2(lookAt.x - this.pos.x, lookAt.z - this.pos.z) - this.yaw), -1.1, 1.1) : 0;
+    const wantPitch = watch ? clamp(-(lookAt.y - this.rig.pos[1].y) / Math.max(0.6, far), -0.6, 0.6) : 0;
+    this.headYaw += (wantYaw - this.headYaw) * damp(6, dt);
+    this.headPitch += (wantPitch - this.headPitch) * damp(6, dt);
+    if (!this.frozen && (this.speedNow < 0.3 || this.act !== 'none')) this.yaw += wrapPi(yawTo - this.yaw) * damp(7, dt);
+
+    animate(this.pose, {
+      t: this.frozen ? 0 : g.time,
+      seed: this.seed,
+      stance: this.frozen ? 'frozen' : this.stance,
+      walk: this.walked,
+      speed: this.speedNow / this.rig.dims.s,
+      act: this.act,
+      actT: this.actT,
+      headYaw: this.headYaw,
+      headPitch: this.headPitch,
+      talking: this.talking,
+      wobble: this.wobble,
+    });
+    this.rig.solve(this.pose, this.pos, this.yaw);
+    this.rig.drive(dt, 1);
+    this.faceUpdate(dt);
+  }
+
+  /** After the physics step: let shoves move the feet. */
+  settle(dt: number) {
+    this.rig.sync();
+    if (this.body !== 'up' && this.body !== 'rising') return;
+    const t = this.rig.pos[0];
+    const e = this.rig.target0;
+    const dx = t.x - e.x;
+    const dz = t.z - e.z;
+    if (this.hop) return;
+    const d = Math.hypot(dx, dz);
+    if (d > 0.04) {
+      const k = damp(9, dt);
+      const s = g.nav.slide(this.pos.x, this.pos.z, dx * k, dz * k, 0.12);
+      this.pos.x = s.x;
+      this.pos.z = s.z;
+    }
+    // Launched well off its feet: stop pretending to stand.
+    if (this.body === 'up' && (d > 0.75 || Math.abs(t.y - e.y) > 0.6)) this.knockDown(1.1);
+  }
+
+  private travel(dt: number) {
+    if (this.hop) {
+      const h = this.hop;
+      h.t += dt / 0.8;
+      const k = smooth(0.12, 1, h.t);
+      this.pos.set(h.from.x + (h.to.x - h.from.x) * k, Math.sin(clamp(h.t, 0, 1) * Math.PI) * 1.05, h.from.z + (h.to.z - h.from.z) * k);
+      this.yaw += wrapPi(Math.atan2(h.to.x - h.from.x, h.to.z - h.from.z) - this.yaw) * damp(12, dt);
+      if (h.t >= 1) {
+        this.pos.set(h.to.x, 0, h.to.z);
+        this.hop = null;
+        g.sfx.clack(this.pos, 7, true);
+      }
+      return;
+    }
+    this.pos.y = 0;
+    let want = 0;
+    if (this.goal && !this.frozen && this.body === 'up' && !(this.act === 'jab' || this.act === 'hook' || this.act === 'slam')) {
+      this.repath -= dt;
+      if (this.repath <= 0) {
+        this.repath = rand(0.5, 0.8);
+        this.path = g.nav.path(this.pos, this.goal) ?? [];
+      }
+      while (this.path.length > 1 && this.near(this.path[0], 0.22)) this.path.shift();
+      const n = this.path[0];
+      if (n) {
+        const dx = n.x - this.pos.x;
+        const dz = n.z - this.pos.z;
+        const d = Math.hypot(dx, dz);
+        const last = this.path.length === 1;
+        if (d > (last ? 0.06 : 0.02)) {
+          want = this.speed * this.walkMul * (last ? clamp(d / 0.35, 0.25, 1) : 1);
+          const step = Math.min(d, this.speedNow * dt);
+          const s = g.nav.slide(this.pos.x, this.pos.z, (dx / d) * step, (dz / d) * step, 0.1);
+          this.walked += Math.hypot(s.x - this.pos.x, s.z - this.pos.z) / this.rig.dims.s / (this.rig.dims.th / 0.4 / this.rig.dims.s);
+          this.pos.x = s.x;
+          this.pos.z = s.z;
+          this.yaw += wrapPi(Math.atan2(dx, dz) - this.yaw) * damp(8, dt);
+        }
+      }
+    }
+    this.speedNow += (want - this.speedNow) * damp(7, dt);
+    // Personal space.
+    for (const c of g.cast.active) {
+      if (c === this || c.body !== 'up' || c.hop) continue;
+      const dx = this.pos.x - c.pos.x;
+      const dz = this.pos.z - c.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.5 && d > 0.001) {
+        const k = ((0.5 - d) / d) * damp(5, dt) * 0.5;
+        const s = g.nav.slide(this.pos.x, this.pos.z, dx * k, dz * k, 0.12);
+        this.pos.x = s.x;
+        this.pos.z = s.z;
+      }
+    }
+  }
+
+  private faceUpdate(dt: number) {
+    this.blinkT -= dt;
+    // Things pretending to be people forget to blink.
+    if (this.blinkT < -0.13) this.blinkT = this.eyes ? rand(9, 16) : rand(1.5, 5);
+    let e: Expr = this.expr;
+    if (this.out) e = 'ko';
+    else if (this.hurtT > 0 || this.body === 'down') e = 'hurt';
+    else if (this.act === 'twitch' && this.eyes) e = 'wrong';
+    else if (this.talking && Math.sin(g.time * 26) > 0) e = this.mood === 'angry' ? 'angry' : 'talk';
+    else if (this.mood === 'angry' || this.stance === 'fight') e = 'angry';
+    this.rig.setFace(e, this.blinkT < 0);
+  }
+
+  /** Attach an item to a hand (right by default). */
+  give(it: Item, left = false) {
+    const part = left ? P.LAL : P.LAR;
+    const d = this.rig.dims;
+    const off = new THREE.Matrix4().makeTranslation(0, -d.la / 2 - 0.05, 0.05);
+    g.items.carry(it, (m) => m.multiplyMatrices(this.rig.bones[part].matrixWorld, off));
+  }
+
+  dispose() {
+    if (!this.alive) return;
+    this.alive = false;
+    g.ui.hush(this);
+    this.rig.dispose();
+  }
+  /** Pop out of existence in a cloud. */
+  poof(color: number, goo = false) {
+    const t = this.rig.pos[0];
+    g.fx.emit('smoke', t, 16, color, 1.8);
+    if (goo) {
+      g.fx.emit('goo', t, 34, this.goo, 3.4);
+      g.fx.splat({ x: t.x, y: 0, z: t.z }, { x: 0, y: 1, z: 0 }, this.goo, 0.42);
+      g.sfx.splat(t);
+    }
+    this.dispose();
+  }
+}

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>1AM</title>
+    <meta name="description" content="A WebXR night shift. Ring them up, cook them something, or throw them through a wall." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230f2b2d'/%3E%3Cpath d='M10 9l5-3h3v20h-5V12l-3 1z' fill='%23ffe14f'/%3E%3Ccircle cx='23' cy='23' r='3' fill='%23ef6a3d'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="hud" hidden>
+      <div id="hint"></div>
+      <div id="health"><i></i></div>
+    </div>
+    <main id="landing">
+      <div class="sign">
+        <h1>1AM</h1>
+        <p class="lead">You are the only one on shift. Ring people up, cook them something terrible, and deal with whatever comes in after the clock stops.</p>
+        <div class="go">
+          <button id="vr" disabled>Checking for a headset</button>
+          <button id="flat" disabled>Play with mouse and keyboard</button>
+        </div>
+        <p id="status" role="status">Stocking shelves</p>
+      </div>
+      <div class="keys">
+        <section>
+          <h2>In VR</h2>
+          <dl>
+            <dt>Grip</dt><dd>Grab anything, or anyone. Grab the counter and pull to vault it.</dd>
+            <dt>Swing</dt><dd>Punch. How hard you swing is how hard it lands.</dd>
+            <dt>Trigger</dt><dd>Squeeze bottles, scan gun, extinguisher.</dd>
+            <dt>Sticks</dt><dd>Left walks (click to run), right turns. A vaults, Y is the menu.</dd>
+          </dl>
+        </section>
+        <section>
+          <h2>Mouse and keyboard</h2>
+          <dl>
+            <dt>Left click</dt><dd>Punch, swing, throw or use what you are holding.</dd>
+            <dt>Right click / E</dt><dd>Grab, press, or set down where you are looking.</dd>
+            <dt>WASD, Shift</dt><dd>Walk, run.</dd>
+            <dt>Space, Q, M</dt><dd>Vault the counter, drop, menu.</dd>
+          </dl>
+        </section>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

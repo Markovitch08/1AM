@@ -1,0 +1,622 @@
+import * as THREE from 'three';
+import { g } from '../core/ctx';
+import { wrap } from '../core/ui';
+import { chance, clamp, lerp, pick, rand, shuffle } from '../core/util';
+import type { Character } from '../chars/character';
+import { CustomerBrain } from '../chars/customer';
+import type { Hand } from '../player/hand';
+import type { Item } from '../world/items';
+import { SPOT, TOP } from '../world/layout';
+import { Board, type Choice } from './board';
+import { MONSTERS, type Monster, type MonsterId } from './monsters';
+import { NIGHTS, type Beat, type Night } from './nights';
+import { grade, newStats, RECIPES, type NightStats, type RecipeId } from './orders';
+import { byId, PEOPLE, type Person } from './people';
+import { better, load, store, type Save } from './save';
+
+type State = 'title' | 'call' | 'shift' | 'closing' | 'summary' | 'sandbox';
+const MAX_DOWNS = 3;
+
+/** Runs the shift: who turns up and when, the clock, money, story, menus and the sandbox. */
+export class Director {
+  state: State = 'title';
+  queue: CustomerBrain[] = [];
+  current: CustomerBrain | null = null;
+  stats: NightStats = newStats();
+  save: Save;
+  night = 0;
+  board = new Board();
+  private plan: Night = NIGHTS[0];
+  private beat = 0;
+  private gap = 0;
+  private paused = false;
+  private t = 0;
+  private oneam = false;
+  private blackUntil = 0;
+  private callLine = -1;
+  private callT = 0;
+  private callSkipped = false;
+  private phoneSpeaker = { bubbleAt: new THREE.Vector3(), name: 'DALE' };
+  private incidentAt = 0;
+  private incidentMin = -1;
+  private lastIncident = 'opening day';
+  private koTonight = new Set<string>();
+  private closingT = 0;
+  // Sandbox dials.
+  private box = { customers: true, monsters: true, moon: false, slow: false, big: false, heat: 0 };
+
+  constructor() {
+    this.save = load(NIGHTS.length);
+    this.night = this.save.night;
+  }
+
+  get playing() {
+    return this.state === 'shift' || this.state === 'sandbox' || this.state === 'call' || this.state === 'closing';
+  }
+
+  // ---- Menus ----
+  private front(dist = 0.62) {
+    const f = g.player.forward.clone().setY(0);
+    if (f.lengthSq() < 0.01) f.set(0, 0, -1);
+    f.normalize();
+    const at = g.player.head.clone().addScaledVector(f, dist);
+    at.y = clamp(g.player.head.y - 0.42, 0.85, 1.5);
+    return { at, yaw: Math.atan2(-f.x, -f.z) };
+  }
+  private sign(c: CanvasRenderingContext2D, w: number, h: number, title: string, lines: string[], color = '#ef6a3d') {
+    c.fillStyle = '#0f2b2d';
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = color;
+    c.fillRect(0, h - 18, w, 18);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#ffe14f';
+    let s = 110;
+    do c.font = `${s}px Bungee`;
+    while (c.measureText(title).width > w - 60 && (s -= 4) > 30);
+    c.fillText(title, w / 2, 100);
+    c.fillStyle = '#f6efd9';
+    c.font = '600 42px "Barlow Condensed"';
+    let y = 200;
+    for (const l of lines.flatMap((x) => wrap(c, x, w - 70))) {
+      c.fillText(l, w / 2, y);
+      y += 47;
+    }
+  }
+
+  title() {
+    this.reset();
+    this.state = 'title';
+    g.store.creep = 0;
+    g.store.setClock('10:00 PM');
+    g.player.toSpawn();
+    this.titleBoard();
+  }
+  private titleBoard() {
+    const n = this.night;
+    const gr = this.save.grades[n];
+    const cont: Choice[] = [
+      { label: `NIGHT ${n + 1}`, sub: NIGHTS[n].title + (gr ? `  (best: ${gr})` : ''), color: '#ef6a3d', wide: true, act: () => this.startNight(n) },
+      { label: '<', sub: 'earlier night', off: n === 0, act: () => this.pickNight(n - 1) },
+      { label: '>', sub: 'later night', off: n >= this.save.night, act: () => this.pickNight(n + 1) },
+      { label: 'SANDBOX', sub: 'endless, no rules', color: '#c2376e', act: () => this.startSandbox() },
+      { label: 'OPTIONS', act: () => this.options(() => this.titleBoard()) },
+    ];
+    const { at, yaw } = this.front();
+    this.board.show((c, w, h) => this.sign(c, w, h, '1AM MART', ['Night clerk wanted. No experience needed.', g.player.input.xr ? 'Punch a button to clock in.' : 'Click a button to clock in.']), cont, at, yaw);
+  }
+  private pickNight(n: number) {
+    this.night = clamp(n, 0, this.save.night);
+    this.titleBoard();
+  }
+  private options(back: () => void) {
+    const s = g.player.settings;
+    const redo = () => {
+      g.player.saveSettings();
+      this.options(back);
+    };
+    const { at, yaw } = this.front();
+    this.board.show(
+      (c, w, h) => this.sign(c, w, h, 'OPTIONS', [`Turning: ${s.snapTurn ? 'snap' : 'smooth'}`, `Comfort vignette: ${s.comfort ? 'on' : 'off'}`, `Height offset: ${s.height > 0 ? '+' : ''}${Math.round(s.height * 100)} cm`, `Volume: ${Math.round(s.volume * 100)}%`]),
+      [
+        { label: 'TURNING', act: () => ((s.snapTurn = !s.snapTurn), redo()) },
+        { label: 'VIGNETTE', act: () => ((s.comfort = !s.comfort), redo()) },
+        { label: 'TALLER', act: () => ((s.height = Math.min(0.6, s.height + 0.05)), redo()) },
+        { label: 'SHORTER', act: () => ((s.height = Math.max(-0.3, s.height - 0.05)), redo()) },
+        { label: 'LOUDER', act: () => ((s.volume = Math.min(1, s.volume + 0.1)), redo()) },
+        { label: 'QUIETER', act: () => ((s.volume = Math.max(0, s.volume - 0.1)), redo()) },
+        { label: 'BACK', color: '#ef6a3d', wide: true, act: back },
+      ],
+      at,
+      yaw,
+    );
+  }
+  toggleMenu() {
+    if (this.state === 'title' || this.state === 'summary') return;
+    if (this.board.open) return this.closeMenu();
+    this.state === 'sandbox' ? this.sandboxBoard() : this.pauseBoard();
+  }
+  private closeMenu() {
+    this.board.hide();
+    this.paused = false;
+  }
+  private pauseBoard() {
+    this.paused = true;
+    const { at, yaw } = this.front();
+    this.board.show(
+      (c, w, h) => this.sign(c, w, h, 'ON A BREAK', [`Night ${this.night + 1}: ${this.plan.title}`, `Earned so far: $${(this.stats.pay + this.stats.tips).toFixed(2)}`, 'Time is stopped. More than usual.']),
+      [
+        { label: 'BACK TO WORK', color: '#ef6a3d', wide: true, act: () => this.closeMenu() },
+        { label: 'OPTIONS', act: () => this.options(() => this.pauseBoard()) },
+        { label: 'RESTART', act: () => this.startNight(this.night) },
+        { label: 'QUIT TO TITLE', wide: true, color: '#7d141c', act: () => this.title() },
+      ],
+      at,
+      yaw,
+    );
+  }
+  private sandboxBoard() {
+    const b = this.box;
+    const again = () => this.sandboxBoard();
+    const spawn = (id: MonsterId): Choice => ({ label: MONSTERS[id].title.replace('THE REGIONAL MANAGER', 'THE BOSS').replace('THE LONG ONE', 'LONG ONE'), color: '#6a4fa0', act: () => void (g.cast.monster(id, { x: rand(-1, 1), z: rand(-4.2, -3.2) }), g.store.flicker(0.5)) });
+    const { at, yaw } = this.front();
+    this.board.show(
+      (c, w, h) => this.sign(c, w, h, 'SANDBOX', ['Purple buttons summon things.', `Score: ${this.stats.served} served, ${this.stats.humansOut + this.stats.monstersOut} flattened`, `Damage: $${this.stats.damages}`], '#c2376e'),
+      [
+        { label: 'CLOSE', color: '#ef6a3d', act: () => this.closeMenu() },
+        { label: 'REPAIR ALL', sub: 'and restock', act: () => (this.repairAll(), this.closeMenu()) },
+        { label: 'PEOPLE', sub: b.customers ? 'on' : 'off', act: () => ((b.customers = !b.customers), again()) },
+        { label: 'MONSTERS', sub: b.monsters ? 'on' : 'off', act: () => ((b.monsters = !b.monsters), again()) },
+        { label: 'GRAVITY', sub: b.moon ? 'moon' : 'earth', act: () => ((b.moon = !b.moon), this.dials(), again()) },
+        { label: 'TIME', sub: b.slow ? 'slow motion' : 'normal', act: () => ((b.slow = !b.slow), again()) },
+        { label: 'THE HOUR', sub: g.store.creep ? 'one o\u2019clock' : 'normal', act: () => ((g.store.creep = g.store.creep ? 0 : 1), g.store.setClock(g.store.creep ? '1:00 AM' : 'LATE'), again()) },
+        { label: 'PERSON', color: '#6a4fa0', act: () => this.spawnRandomPerson() },
+        spawn('ghoul'),
+        spawn('ghost'),
+        spawn('trench'),
+        spawn('gremlin'),
+        spawn('long'),
+        spawn('copycat'),
+        spawn('boss'),
+        { label: 'QUIT', color: '#7d141c', act: () => this.title() },
+      ],
+      at,
+      yaw,
+      4,
+    );
+  }
+  menuAt(o: THREE.Vector3, d: THREE.Vector3) {
+    return this.board.pick(o, d);
+  }
+  touch(h: Hand) {
+    this.board.touch(h);
+  }
+
+  // ---- Starting and stopping ----
+  private repairAll() {
+    for (const h of g.player.hands) h.let();
+    g.store.reset();
+    g.fx.clear();
+    g.items.restock();
+    g.stations.reset();
+    for (const c of g.cast.customers) if (c.brain instanceof CustomerBrain) c.brain.leave();
+    this.current = null;
+  }
+  private reset() {
+    this.board.hide();
+    this.paused = false;
+    g.cast.clear();
+    this.queue = [];
+    this.current = null;
+    this.repairAll();
+    this.stats = newStats();
+    this.beat = 0;
+    this.gap = 2;
+    this.t = 0;
+    this.oneam = false;
+    this.blackUntil = 0;
+    this.koTonight.clear();
+    this.incidentAt = g.time;
+    this.box = { customers: true, monsters: true, moon: false, slow: false, big: false, heat: 0 };
+    this.dials();
+    g.player.health = 100;
+    g.player.down = 0;
+  }
+  private dials() {
+    g.physics.world.gravity = { x: 0, y: this.box.moon ? -1.9 : -9.81, z: 0 };
+  }
+
+  startNight(n: number) {
+    this.reset();
+    this.night = n;
+    this.plan = NIGHTS[n];
+    this.state = 'call';
+    this.callLine = -1;
+    this.callT = 0;
+    this.callSkipped = false;
+    g.player.toSpawn();
+    g.store.setClock('10:00 PM');
+    g.ui.announce(`NIGHT ${n + 1}`, this.plan.title, 3.5);
+    g.sfx.jingle(true);
+  }
+  startSandbox() {
+    this.reset();
+    this.state = 'sandbox';
+    g.player.toSpawn();
+    g.store.setClock('LATE');
+    g.ui.announce('SANDBOX', g.player.input.xr ? 'Y button opens the control board' : 'M opens the control board', 4.5, '#ff7ab8');
+    g.sfx.jingle(true);
+  }
+
+  // ---- The phone ----
+  private runCall(dt: number) {
+    this.callT += dt;
+    const phone = g.items.all.find((i) => i.def.id === 'phone');
+    const at = phone?.pos ?? new THREE.Vector3(SPOT.phone.x, TOP + 0.1, SPOT.phone.z);
+    this.phoneSpeaker.bubbleAt.copy(at).y += 0.05;
+    if (this.callLine < 0) {
+      g.sfx.ring(at);
+      if (this.callT > 2.5 && this.callT - dt <= 2.5) g.ui.announce('ANSWER THE PHONE', 'red phone, on your left', 5);
+      if (phone?.held) {
+        this.callLine = 0;
+        this.callT = 0;
+        this.speak(0);
+      } else if (this.callT > 26) this.openShop('He will call back. He always does.');
+      return;
+    }
+    const line = this.plan.call[this.callLine];
+    if (!phone?.held && !this.callSkipped) {
+      this.callSkipped = true;
+      this.openShop('You hung up on Dale.');
+      return;
+    }
+    if (this.callT > 1.9 + line.length * 0.058) {
+      this.callLine++;
+      this.callT = 0;
+      if (this.callLine >= this.plan.call.length) this.openShop(this.plan.tips[0], this.plan.tips[1]);
+      else this.speak(this.callLine);
+    }
+  }
+  private speak(i: number) {
+    const line = this.plan.call[i];
+    g.sfx.babble(this.phoneSpeaker.bubbleAt, line, 1.05);
+    g.ui.say(this.phoneSpeaker, line, 2 + line.length * 0.058, 'calm', 'DALE');
+  }
+  private openShop(a: string, b = '') {
+    this.state = 'shift';
+    this.gap = 1.5;
+    g.ui.hush(this.phoneSpeaker);
+    g.ui.announce('OPEN', b ? `${a}. ${b}.` : a, 5.5);
+  }
+
+  // ---- Beats ----
+  private runShift(dt: number) {
+    this.gap -= dt;
+    const living = g.cast.customers.length;
+    const hostile = g.cast.monsters.length;
+    const beats = this.plan.beats;
+    if (this.beat >= beats.length) {
+      if (!living && !hostile) {
+        this.closingT += dt;
+        if (this.closingT > 1.5) this.close();
+      } else this.closingT = 0;
+      return;
+    }
+    if (this.gap > 0) return;
+    const b = beats[this.beat];
+    const room = this.beat < 2 ? 1 : g.lowPower ? 2 : 3;
+    if (b.t === 'oneam' || b.t === 'boss') {
+      if (living || hostile) return;
+    } else if (b.t === 'raid') {
+      if (living > 1 || hostile) return;
+    } else if (b.t === 'person' || b.t === 'impostor') {
+      if (hostile || living >= room) return;
+      // An impostor gets the stage more or less to itself.
+      if (b.t === 'impostor' && living > 1) return;
+      if (this.queue.some((q) => q.v.disguise)) return;
+    }
+    this.play(b);
+    this.beat++;
+    this.gap = rand(4, 8);
+  }
+  private play(b: Beat) {
+    switch (b.t) {
+      case 'person':
+        // Regulars you flattened earlier tonight stay flattened.
+        if (this.koTonight.has(b.id)) {
+          const other = PEOPLE.filter((p) => !this.koTonight.has(p.id));
+          this.visit(pick(other), b.products, b.food ?? []);
+        } else this.visit(byId(b.id), b.products, b.food ?? []);
+        break;
+      case 'impostor':
+        g.cast.impostor(b.as, b.products, b.food ?? [], b.copy);
+        break;
+      case 'oneam':
+        this.oneam = true;
+        g.store.creep = 1;
+        g.store.setClock('1:00 AM');
+        g.store.flicker(2.2);
+        g.sfx.sting();
+        g.ui.announce('1:00 AM', b.note, 5, '#ff5a4a');
+        this.gap = 7;
+        break;
+      case 'blackout':
+        this.blackUntil = g.time + b.secs;
+        g.sfx.boom({ x: 0, y: 2, z: -2 });
+        g.ui.announce('BLACKOUT', 'Stay where the light is.', 3.5, '#ff5a4a');
+        break;
+      case 'raid':
+        g.sfx.sting();
+        g.store.flicker(1.5);
+        for (let i = 0; i < b.n; i++) g.cast.monster(b.as, undefined);
+        this.meet(MONSTERS[b.as]);
+        break;
+      case 'boss':
+        g.store.flicker(3);
+        g.sfx.sting();
+        g.cast.monster('boss', { x: 0, z: -7.5 });
+        this.meet(MONSTERS.boss, true);
+        break;
+    }
+  }
+  private visit(p: Person, products: number, food: RecipeId[]) {
+    const hard = this.state === 'shift' ? 1.15 - this.night * 0.05 : 1;
+    return g.cast.customer(p, products, food, (this.save.grudges[p.id] ?? 0) > 0, hard);
+  }
+
+  // ---- Sandbox ----
+  private spawnRandomPerson() {
+    const here = new Set(g.cast.active.map((c) => c.name));
+    const p = pick(shuffle(PEOPLE.filter((x) => !here.has(x.name)))) ?? pick(PEOPLE);
+    const foods = Object.keys(RECIPES) as RecipeId[];
+    const n = chance(0.65) ? Math.ceil(rand(0.01, 2.99)) : 0;
+    this.visit(p, n, n === 0 || chance(0.35) ? [pick(foods)] : []);
+  }
+  private runSandbox(dt: number) {
+    this.gap -= dt;
+    this.box.heat += dt;
+    if (this.gap > 0) return;
+    const heat = clamp(this.box.heat / 600, 0, 1);
+    this.gap = rand(8, 14) * lerp(1, 0.55, heat);
+    const people = g.cast.customers.length;
+    const foes = g.cast.monsters.length;
+    const cap = g.lowPower ? 4 : 5;
+    if (people + foes >= cap) return;
+    const spook = this.box.monsters && foes === 0 && chance(0.3 + heat * 0.25);
+    if (spook) {
+      const ids: MonsterId[] = ['ghoul', 'ghost', 'trench', 'copycat', 'long'];
+      const id = pick(heat < 0.15 ? ids.slice(0, 3) : ids);
+      if (chance(0.25)) g.cast.monster(id);
+      else g.cast.impostor(id, chance(0.5) ? 1 : 0, chance(0.5) ? [pick(['coffee', 'hotdog', 'fries'] as RecipeId[])] : [], pick(PEOPLE).id);
+    } else if (this.box.customers && people < 3) this.spawnRandomPerson();
+  }
+
+  // ---- Things that happen ----
+  unqueue(b: CustomerBrain) {
+    this.queue = this.queue.filter((q) => q !== b);
+    if (this.current === b) {
+      this.current = null;
+      g.stations.setOrder(null);
+      g.stations.resetSale();
+    }
+  }
+  bell() {
+    const c = this.current;
+    if (!c) {
+      const sleeper = g.cast.active.find((x) => x.out && x.human);
+      if (this.state === 'shift' && sleeper && chance(0.4)) g.ui.announce('NOBODY HERE', 'Well. Nobody conscious.', 2);
+      return;
+    }
+    const v = c.ring();
+    if (!v) return;
+    this.unqueue(c);
+    if (c.v.disguise) return;
+    this.stats.served++;
+    this.stats.scoreSum += v.score;
+    // Patience left on the table, wrong change, free goods: all of it is in the verdict already.
+    this.stats.tips += v.tip;
+    if (v.score >= 95) g.ui.announce('PERFECT', `tip: $${v.tip.toFixed(2)}`, 1.8, '#7dffb0');
+  }
+  bank(value: number) {
+    this.stats.pay += value;
+    g.ui.announce(`+$${value.toFixed(2)}`, '', 1.1, '#7dffb0');
+  }
+  scanned() {}
+  picked(_it: Item) {}
+  vaulted() {}
+  note(what: string) {
+    this.lastIncident = what;
+    this.incidentAt = g.time;
+    this.incidentMin = -1;
+  }
+  damage(cost: number, what: string) {
+    if (!this.playing) return;
+    this.stats.damages += cost;
+    this.note(`${what} destroyed`);
+    for (const c of g.cast.customers) if (c.brain instanceof CustomerBrain) c.brain.witness();
+  }
+  walkout() {
+    this.stats.walkouts++;
+  }
+  brawl(p: Person) {
+    this.note(`${p.name} would like a word`);
+  }
+  humanOut(p: Person, _c: Character, served: boolean) {
+    this.koTonight.add(p.id);
+    if (!served || this.state === 'shift') this.stats.humansOut++;
+    this.save.grudges[p.id] = (this.save.grudges[p.id] ?? 0) + 1;
+    store(this.save);
+    this.note(`${p.name} fell over`);
+    g.ui.announce('CUSTOMER DOWN', `${p.name} is done for the night`, 2.4, '#ffe14f');
+    for (const c of g.cast.customers) if (c.brain instanceof CustomerBrain) c.brain.witness();
+  }
+  monsterIn(m: Monster) {
+    this.meet(m, true);
+    this.note(`${m.title.toLowerCase()} on premises`);
+  }
+  private meet(m: Monster, always = false) {
+    const first = !this.save.met.includes(m.id);
+    if (first) {
+      this.save.met.push(m.id);
+      store(this.save);
+    }
+    if (first || always) g.ui.announce(m.title, first ? m.tip : '', first ? 4.5 : 1.8, '#ff5a4a');
+  }
+  monsterOut(m: Monster, _c: Character) {
+    if (m.id !== 'trench') this.stats.monstersOut++;
+    if (m.id === 'boss') {
+      for (const c of g.cast.monsters) c.hit(1, 99, { x: 0, y: 1, z: 0 }, 1, 'item');
+      g.fx.slowmo = 1.6;
+      g.ui.announce('YOU ARE THE MANAGER NOW', '', 4.5, '#7dffb0');
+    }
+  }
+  turnedAway() {
+    this.stats.monstersOut++;
+    g.ui.announce('REFUSED SERVICE', 'It went somewhere else. Not your problem.', 2.8, '#7dffb0');
+  }
+  playerDown() {
+    this.stats.playerDowns++;
+    this.note('clerk took a nap');
+  }
+  playerUp() {
+    if (this.state === 'shift' && this.stats.playerDowns >= MAX_DOWNS) {
+      this.summary(true);
+      return;
+    }
+    // Give the player room: whatever flattened them wanders back to the door.
+    for (const c of g.cast.monsters) {
+      if (c.brain) c.pos.set(rand(-1, 1), 0, -4.2);
+      c.rig.setVel(new THREE.Vector3());
+      c.rig.bodies.forEach((b, i) => {
+        const t = b.translation();
+        const o = c.rig.pos[0];
+        b.setTranslation({ x: c.pos.x + t.x - o.x, y: t.y, z: c.pos.z + t.z - o.z }, true);
+        void i;
+      });
+    }
+    const left = MAX_DOWNS - this.stats.playerDowns;
+    g.ui.announce('YOU WAKE UP', this.state === 'sandbox' ? 'Somebody drew on your face.' : `Dale can only cover for you ${left} more time${left === 1 ? '' : 's'}.`, 4);
+  }
+
+  // ---- Closing time ----
+  private close() {
+    this.state = 'closing';
+    this.closingT = 0;
+    g.store.creep = 0;
+    g.sfx.chime({ x: 0, y: 2.2, z: -4.8 });
+  }
+  private runClosing(dt: number) {
+    this.closingT += dt;
+    const k = clamp(this.closingT / 3.2, 0, 1);
+    g.store.dawn = k;
+    if (this.night === NIGHTS.length - 1) g.store.setClock(k < 0.6 ? '1:00 AM' : '1:01 AM');
+    else {
+      const mins = Math.floor(lerp(60, 360, k * k));
+      g.store.setClock(`${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')} AM`);
+    }
+    if (this.closingT > 4) this.summary(false);
+  }
+  private summary(failed: boolean) {
+    this.state = 'summary';
+    g.cast.clear();
+    this.queue = [];
+    this.current = null;
+    g.stations.reset();
+    const s = this.stats;
+    const mark = failed ? 'F' : grade(s);
+    const n = this.night;
+    const last = n === NIGHTS.length - 1;
+    if (!failed) {
+      this.save.grades[n] = better(this.save.grades[n], mark);
+      this.save.night = Math.max(this.save.night, Math.min(NIGHTS.length - 1, n + 1));
+      this.save.best = Math.max(this.save.best, s.pay);
+      store(this.save);
+    }
+    g.sfx.jingle(!failed);
+    g.player.toSpawn();
+    const { at, yaw } = this.front();
+    const rows: [string, string][] = [
+      ['Served', `${s.served}${s.walkouts ? `  (${s.walkouts} gave up)` : ''}`],
+      ['Cash in the drawer', `$${s.pay.toFixed(2)}`],
+      ['Customers knocked out', String(s.humansOut)],
+      ['Things that were not customers', String(s.monstersOut)],
+      ['Damages', `-$${s.damages}`],
+    ];
+    const next: Choice[] = failed
+      ? [{ label: 'TRY AGAIN', color: '#ef6a3d', wide: true, act: () => this.startNight(n) }]
+      : last
+        ? [{ label: 'SANDBOX', sub: 'it is your store now', color: '#c2376e', wide: true, act: () => this.startSandbox() }]
+        : [{ label: `NIGHT ${n + 2}`, sub: NIGHTS[n + 1].title, color: '#ef6a3d', wide: true, act: () => this.startNight(n + 1) }];
+    this.board.show(
+      (c, w, h) => {
+        c.fillStyle = '#fbf6e4';
+        c.fillRect(0, 0, w, h);
+        c.fillStyle = failed ? '#7d141c' : '#1d5f5a';
+        c.fillRect(0, 0, w, 84);
+        c.textBaseline = 'middle';
+        c.fillStyle = '#fff';
+        c.font = '46px Bungee';
+        c.fillText(failed ? 'SHIFT ABANDONED' : last ? 'THE HOUR IS OVER' : `NIGHT ${n + 1} SURVIVED`, 26, 46, w - 60);
+        c.font = '38px VT323';
+        c.fillStyle = '#1b2328';
+        rows.forEach(([a, b], i) => {
+          const y = 122 + i * 42;
+          c.textAlign = 'left';
+          c.fillText(a, 26, y);
+          c.textAlign = 'right';
+          c.fillText(b, w - 210, y);
+        });
+        c.textAlign = 'center';
+        c.fillStyle = '#c3202b';
+        c.font = '150px Bungee';
+        c.save();
+        c.translate(w - 100, 200);
+        c.rotate(-0.14);
+        c.fillText(mark, 0, 0);
+        c.restore();
+        c.fillStyle = '#1b2328';
+        c.textAlign = 'left';
+        c.font = '600 34px "Barlow Condensed"';
+        const say = failed ? 'Dale: "Take five, champ. Then take it again from the top."' : this.plan.outro;
+        wrap(c, say, w - 52).slice(0, 3).forEach((l, i) => c.fillText(l, 26, 362 + i * 40));
+      },
+      [...next, { label: 'REPLAY', act: () => this.startNight(n) }, { label: 'TITLE', act: () => this.title() }],
+      at,
+      yaw,
+    );
+  }
+
+  /** Fraction of normal speed the world should run at. */
+  timeScale() {
+    if (this.paused) return 0;
+    return this.state === 'sandbox' && this.box.slow ? 0.35 : 1;
+  }
+
+  update(dt: number, real: number) {
+    this.board.update(real);
+    if (this.paused) return;
+    this.t += dt;
+    if (this.state === 'call') this.runCall(dt);
+    else if (this.state === 'shift') this.runShift(dt);
+    else if (this.state === 'sandbox') this.runSandbox(dt);
+    else if (this.state === 'closing') this.runClosing(dt);
+
+    if (this.state === 'shift' && !this.oneam) {
+      // The evening runs normally until it does not.
+      const until = this.plan.beats.findIndex((b) => b.t === 'oneam');
+      const k = clamp((this.beat - clamp(this.gap / 8, 0, 1)) / Math.max(1, until), 0, 1);
+      const mins = Math.floor(k * 178);
+      const h24 = 22 + Math.floor(mins / 60);
+      g.store.setClock(`${h24 === 24 ? 12 : h24 % 12}:${String(mins % 60).padStart(2, '0')} ${h24 >= 24 ? 'AM' : 'PM'}`);
+    }
+    const dark = g.time < this.blackUntil;
+    g.store.power = dark ? 0 : 1;
+    const min = Math.floor((g.time - this.incidentAt) / 12);
+    if (min !== this.incidentMin) {
+      this.incidentMin = min;
+      g.store.setIncident(min, this.lastIncident);
+    }
+    const radio = g.items.all.find((i) => i.def.id === 'radio');
+    if (radio) g.sfx.music(radio.pos, !dark, g.store.creep);
+  }
+}

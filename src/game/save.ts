@@ -1,0 +1,45 @@
+/** Progress kept between sessions, in this browser only. */
+export interface Save {
+  /** Highest night unlocked, 0-based. */
+  night: number;
+  grades: (string | null)[];
+  /** How many times each regular has been knocked out. They remember. */
+  grudges: Record<string, number>;
+  /** Creature types met, so introductions only happen once. */
+  met: string[];
+  best: number;
+}
+const KEY = '1am.save';
+export const blank = (): Save => ({ night: 0, grades: [], grudges: {}, met: [], best: 0 });
+
+/** Accepts anything and returns something valid. */
+export function parse(raw: string | null, nights: number): Save {
+  const s = blank();
+  try {
+    const o = JSON.parse(raw ?? '{}') as Partial<Save>;
+    if (typeof o.night === 'number' && Number.isFinite(o.night)) s.night = Math.max(0, Math.min(nights - 1, Math.floor(o.night)));
+    if (Array.isArray(o.grades)) s.grades = o.grades.slice(0, nights).map((x) => (typeof x === 'string' ? x : null));
+    if (o.grudges && typeof o.grudges === 'object') for (const [k, v] of Object.entries(o.grudges)) if (typeof v === 'number') s.grudges[k] = v;
+    if (Array.isArray(o.met)) s.met = o.met.filter((x): x is string => typeof x === 'string');
+    if (typeof o.best === 'number') s.best = o.best;
+  } catch {
+    /* Unreadable save: start fresh. */
+  }
+  return s;
+}
+export function load(nights: number): Save {
+  try {
+    return parse(localStorage.getItem(KEY), nights);
+  } catch {
+    return blank();
+  }
+}
+export function store(s: Save) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    /* Storage blocked: the game still works, it just forgets. */
+  }
+}
+const RANK = 'FDCBAS';
+export const better = (a: string | null | undefined, b: string) => (!a || RANK.indexOf(b) > RANK.indexOf(a) ? b : a);
