@@ -73,7 +73,7 @@ export class HandModel {
     for (const [k, a] of Object.entries(whole.attributes)) geo.setAttribute(k, a);
     geo.setIndex(mine);
     skin.geometry = geo;
-    skin.material = lit(new THREE.MeshLambertMaterial({ map: (skin.material as THREE.MeshStandardMaterial).map }));
+    skin.material = lit(new THREE.MeshLambertMaterial({ map: (skin.material as THREE.MeshStandardMaterial).map, color: 0xcdb8a2 }));
     skin.castShadow = true;
     skin.frustumCulled = false;
 

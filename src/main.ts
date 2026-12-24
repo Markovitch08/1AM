@@ -3,6 +3,7 @@ import '@fontsource/vt323/400.css';
 import '@fontsource/barlow-condensed/600.css';
 import './style.css';
 import * as THREE from 'three';
+import { initGrime } from './world/grime';
 import { initLight } from './world/light';
 import { Sfx } from './core/audio';
 import { g } from './core/ctx';
@@ -66,6 +67,7 @@ async function boot() {
   g.physics.onContact = onContact;
   g.nav = new Nav();
   initLight();
+  initGrime();
   makeAtlas();
   g.fx = new Fx();
   g.cast = new Cast();

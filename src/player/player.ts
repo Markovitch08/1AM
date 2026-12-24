@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { g } from '../core/ctx';
 import { L } from '../core/physics';
 import { clamp, damp, dist2, inBox, smooth, UP, type V3 } from '../core/util';
+import type { Swing } from '../world/swing';
 import type { Item } from '../world/items';
 import { inPit, SPAWN, VAULTS, type Rect } from '../world/layout';
 import { Hand } from './hand';
@@ -501,7 +502,7 @@ export class Player {
   }
 
   /** Desktop: what the crosshair is on, in order of priority. */
-  private look(): { t: 'button' | 'bin' | 'item' | 'char' | 'furn'; ref: any; part?: number; p: THREE.Vector3; name: string } | null {
+  private look(): { t: 'button' | 'door' | 'bin' | 'item' | 'char' | 'furn'; ref: any; part?: number; p: THREE.Vector3; name: string } | null {
     const o = this.head;
     const d = this.forward;
     const along = (p: V3) => {
@@ -513,6 +514,15 @@ export class Player {
       const a = along(b.pos);
       if (a.t < 2.6 && a.off < b.radius * 0.75) return { t: 'button', ref: b, p: b.pos, name: b.hint };
     }
+    let door: Swing | null = null;
+    let dt = 2.6;
+    for (const s of g.stations.doors) {
+      const t = s.hit(o, d);
+      if (t !== null && t < dt) [door, dt] = [s, t];
+    }
+    const swing = door && ({ t: 'door', ref: door, p: o.clone().addScaledVector(d, dt), name: `${door.open ? 'close' : 'open'} ${door.name}` } as const);
+    // A shut door is in front of whatever is behind it.
+    if (swing && !door!.open) return swing;
     let best: Item | null = null;
     let bs = 0.1;
     for (const it of g.items.all) {
@@ -527,6 +537,7 @@ export class Player {
       if (a.t < 2.6 && a.off < 0.14 && !(best && inBox(best.pos, b.zone))) return { t: 'bin', ref: b, p: b.pos, name: b.id };
     }
     if (best) return { t: 'item', ref: best, p: best.pos, name: best.label };
+    if (swing) return swing;
     const hit = g.physics.cast(o, d, 2.3, ((0xffff << 16) | L.CHARS | L.FURN | L.STATIC) >>> 0);
     const e = hit?.ent;
     if (e && (e.type === 'char' || e.type === 'furn')) {
@@ -546,6 +557,7 @@ export class Player {
     if (!l) return;
     this.jab[1] = 0.05;
     if (l.t === 'button') l.ref.press();
+    else if (l.t === 'door') l.ref.toggle();
     else if (l.t === 'bin') {
       h.holdItem(g.items.spawn(l.ref.id, h.pos), true);
       g.sfx.pop(h.pos);

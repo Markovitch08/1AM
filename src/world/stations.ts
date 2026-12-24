@@ -8,8 +8,9 @@ import { aabb, clamp, damp, inBox, rand, type Box3, type V3 } from '../core/util
 import type { Hand } from '../player/hand';
 import { RECIPES, type Order, type Scan } from '../game/orders';
 import { FILL_COLOR, type Fill, type Item } from './items';
-import { SPOT, TOP } from './layout';
+import { CUPBOARD, SPOT, TOP } from './layout';
 import { lit } from './light';
+import { Swing } from './swing';
 
 /** Where the three drinks come out. */
 const TAP_X = SPOT.dispenser.x - 0.16;
@@ -28,12 +29,16 @@ export class Button {
     readonly onPress: () => void,
     /** Direction the cap sinks when pressed. */
     private readonly dir = new THREE.Vector3(0, -1, 0),
-    readonly hint = '',
+    private readonly label = '',
     parent: THREE.Object3D = g.scene,
   ) {
     this.mesh = new THREE.Mesh(geo, matProp);
     this.mesh.position.copy(pos);
     parent.add(this.mesh);
+  }
+  /** What desktop players are told it does. */
+  get hint() {
+    return this.label;
   }
   press() {
     if (!this.enabled || this.t > 0.4) return;
@@ -52,6 +57,35 @@ export class Button {
   update(dt: number) {
     this.t = Math.max(0, this.t - dt * 4);
     this.mesh.position.copy(this.pos).addScaledVector(this.dir, this.t * 0.015);
+  }
+}
+
+/** An on/off dial. Works like any other button, and shows which way it is turned. */
+export class Dial extends Button {
+  on = true;
+  private turn = 0;
+  constructor(pos: THREE.Vector3, r: number, readonly machine: string) {
+    super(
+      pos,
+      0.062,
+      merge(at(cyl(r, r * 1.12, 0.034, 0xb4532f, 14), 0, 0, 0, Math.PI / 2), at(box(r * 0.34, r * 1.9, 0.02, 0x23272b, 0.004), 0, 0, -0.022), at(box(0.006, r * 0.8, 0.004, 0xfff6e0), 0, r * 0.52, -0.034)),
+      () => this.set(!this.on),
+      new THREE.Vector3(0, 0, 1),
+    );
+  }
+  get hint() {
+    return `${this.machine} ${this.on ? 'off' : 'on'}`;
+  }
+  set(on: boolean) {
+    this.on = on;
+    if (!on) g.sfx.spray(this.pos);
+    else g.fx.emit('spark', { x: this.pos.x, y: TOP + 0.05, z: 3.62 }, 5, 0x7fb8ff, 1);
+  }
+  update(dt: number) {
+    super.update(dt);
+    // Straight up is off. The player looks at it from -Z.
+    this.turn += ((this.on ? -1.9 : 0) - this.turn) * damp(16, dt);
+    this.mesh.rotation.z = this.turn;
   }
 }
 
@@ -74,14 +108,22 @@ export class Stations {
   private drawerOpen = 0;
   private drawerWant = 0;
   private microDoor: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  private door = new THREE.Group();
+  /** Everything with a hinge. The microwave's comes first. */
+  doors: Swing[] = [];
+  private door!: Swing;
+  grill: Dial;
+  fryer: Dial;
+  /** How hot each has got, 0 to 1. */
+  private grillHeat = 1;
+  private oilHeat = 1;
+  private lamps: THREE.InstancedMesh;
   private clock = new Panel(0.1, 0.036, 96, 36);
   private clockText = '';
   private heat: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private heatNow = 0;
   private oilTex: THREE.CanvasTexture;
   private oilT = 0;
-  private micro = { on: false, t: 0 };
+  private micro = { on: false, t: 0, shut: false };
   private pour: { fill: Fill; t: number; x: number; z: number } | null = null;
   private lockLamp: THREE.Mesh;
   /** The security monitor's glass. */
@@ -130,13 +172,13 @@ export class Stations {
     p.push(at(box(0.22, 0.05, 0.16, 0x7d141c, 0.012), SPOT.phone.x, Y + 0.025, SPOT.phone.z), at(box(0.1, 0.02, 0.09, 0xf4efe2, 0.006), SPOT.phone.x, Y + 0.05, SPOT.phone.z));
     p.push(at(cyl(0.05, 0.06, 0.04, 0x23272b, 12), 0.68, Y + 0.02, 1.8), at(cyl(0.012, 0.012, 0.09, 0x59656b, 8), 0.68, Y + 0.06, 1.82));
 
-    // Ingredient bins down the left-hand counter, two abreast.
-    const ids: [string, number][] = [['bun', 0xdd9c50], ['patty', 0xd8705f], ['cheese', 0xf7b52c], ['lettuce', 0x7cc14a], ['tomato', 0xd8362a], ['hbun', 0xe0a45a], ['sausage', 0xe79a86], ['potato', 0xc39c66]];
-    ids.forEach(([id, c], i) => {
-      const x = i % 2 ? -2.44 : -2.16;
-      const z = 2.14 + Math.floor(i / 2) * 0.35;
-      this.addBin(id, x, z, p, c);
-    });
+    // Ingredient bins in one row along the near edge of the left-hand counter: bread by the mat, then what goes on it.
+    const ids: [string, number][] = [['bun', 0xdd9c50], ['hbun', 0xe0a45a], ['cheese', 0xf7b52c], ['lettuce', 0x7cc14a], ['tomato', 0xd8362a]];
+    ids.forEach(([id, c], i) => this.addBin(id, -2.13, 2.1 + i * 0.285, p, c, false, 0.26));
+    // Meat right beside the grill, potatoes right beside the fryer.
+    this.addBin('patty', -1.52, 3.58, p, 0xd8705f);
+    this.addBin('sausage', -1.8, 3.58, p, 0xe79a86);
+    this.addBin('potato', -0.115, 3.6, p, 0xc39c66);
     // Cups by the drinks machine.
     this.addBin('cup', 2.18, 2.5, p, 0x0f7f78, true);
 
@@ -167,12 +209,9 @@ export class Stations {
     p.push(at(box(0.94, 0.006, 0.03, 0x3a2a18), gx, Y + 0.043, 3.435), at(box(1.0, 0.24, 0.014, [0x6b5a48, 0xaab4b6], 0.004), gx, Y + 0.16, 3.924));
     for (const [x, y, w, h] of [[-0.3, 0.13, 0.2, 0.1], [0.06, 0.11, 0.26, 0.07], [0.33, 0.15, 0.13, 0.14]]) p.push(at(box(w, h, 0.004, [0x3a2616, 0x8a7a68]), gx + x, Y + y, 3.916));
     p.push(at(box(1.0, 0.13, 0.02, [0x59656b, 0x8b979b], 0.004), gx, Y - 0.07, 3.394));
-    [-0.36, -0.12, 0.12, 0.36].forEach((k, i) => {
-      p.push(at(cyl(0.034, 0.036, 0.008, 0x23272b, 16), gx + k, Y - 0.07, 3.381, Math.PI / 2), at(cyl(0.024, 0.028, 0.03, 0xef6a3d, 12), gx + k, Y - 0.07, 3.366, Math.PI / 2));
-      const a = 0.5 + i * 0.8;
-      p.push(at(at(box(0.006, 0.022, 0.006, 0xfff6e0), 0, 0.012), gx + k, Y - 0.07, 3.35, 0, 0, a));
-      for (let n = -2; n <= 2; n++) p.push(at(at(box(0.003, 0.008, 0.002, 0xe4dfd0), 0, 0.044), gx + k, Y - 0.07, 3.383, 0, 0, n * 0.55));
-    });
+    // Dial plate: off at the top, on round to the right.
+    p.push(at(cyl(0.062, 0.064, 0.006, 0x23272b, 18), gx, Y - 0.07, 3.382, Math.PI / 2));
+    for (let n = 0; n < 6; n++) p.push(at(at(box(0.004, 0.01, 0.002, n ? 0xef6a3d : 0xf4efe2), 0, 0.054), gx, Y - 0.07, 3.378, 0, 0, -n * 0.38));
     // Hot bars between the ridges, brighter the busier it is.
     const heat: THREE.BufferGeometry[] = [];
     for (let i = 0; i < 10; i++) heat.push(at(box(0.012, 0.0015, 0.4, i % 3 ? 0xff5a1a : 0xff8a2a), gx - 0.378 + i * 0.084, Y + 0.0487, 3.69));
@@ -185,7 +224,15 @@ export class Stations {
     }
     // Rolled rim, control strip and one battered basket sitting in it.
     for (const s of [-1, 1]) p.push(at(cyl(0.019, 0.019, 0.47, 0xb4c0c4, 8), fx + s * 0.225, Y + 0.1, 3.68, Math.PI / 2), at(cyl(0.019, 0.019, 0.48, 0xb4c0c4, 8), fx, Y + 0.1, 3.68 + s * 0.215, 0, 0, Math.PI / 2));
-    p.push(at(box(0.48, 0.13, 0.02, [0x59656b, 0x8b979b], 0.004), fx, Y - 0.07, 3.394), at(cyl(0.03, 0.033, 0.03, 0x23272b, 14), fx - 0.13, Y - 0.07, 3.374, Math.PI / 2), at(box(0.005, 0.024, 0.006, 0xef6a3d), fx - 0.13, Y - 0.06, 3.357), at(box(0.12, 0.035, 0.008, 0x14181a), fx + 0.05, Y - 0.07, 3.381));
+    p.push(at(box(0.48, 0.13, 0.02, [0x59656b, 0x8b979b], 0.004), fx, Y - 0.07, 3.394), at(box(0.12, 0.035, 0.008, 0x14181a), fx - 0.1, Y - 0.07, 3.381));
+    this.grill = new Dial(new THREE.Vector3(gx, Y - 0.07, 3.372), 0.042, 'grill');
+    this.fryer = new Dial(new THREE.Vector3(fx + 0.06, Y - 0.07, 3.372), 0.034, 'fryer');
+    this.buttons.push(this.grill, this.fryer);
+    // A pilot lamp each.
+    this.lamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.011, 8, 6), new THREE.MeshBasicMaterial({ toneMapped: false }), 2);
+    [gx + 0.12, fx + 0.17].forEach((x, i) => this.lamps.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, Y - 0.07, 3.381)));
+    this.lamps.frustumCulled = false;
+    g.scene.add(this.lamps);
     const wire = 0xa8b2b4;
     for (const s of [-1, 1]) {
       p.push(at(box(0.007, 0.007, 0.35, wire), fx + s * 0.185, Y + 0.092, 3.68), at(box(0.37, 0.007, 0.007, wire), fx, Y + 0.092, 3.68 + s * 0.175));
@@ -194,7 +241,6 @@ export class Stations {
       p.push(at(box(0.006, 0.006, 0.14, wire), fx + s * 0.02, Y + 0.115, 3.455, -0.25));
     }
     p.push(at(box(0.055, 0.026, 0.13, 0x23272b, 0.01), fx, Y + 0.14, 3.35, -0.25));
-    heat.push(at(ball(0.009, 0xff7a2a, 1, 1, 0.5, 8), fx + 0.17, Y - 0.07, 3.383));
     this.heat = new THREE.Mesh(merge(...heat), new THREE.MeshBasicMaterial({ vertexColors: true }));
     // Oil: three frames of bubbles, played faster when something is in it.
     const ob = document.createElement('canvas');
@@ -243,18 +289,31 @@ export class Stations {
     // The door swings on its left-hand edge and shuts itself when the machine runs.
     const dw = 0.55;
     const slab = (w: number, h: number, x: number, y: number) => at(box(w, h, 0.02, 0xd5dbdd, 0.005), x, y);
-    const door = new THREE.Mesh(merge(slab(dw, 0.045, dw / 2, 0.143), slab(dw, 0.045, dw / 2, -0.143), slab(0.05, 0.25, 0.025, 0), slab(0.07, 0.25, dw - 0.035, 0), at(cyl(0.01, 0.01, 0.2, 0x59656b, 8), dw - 0.035, 0, -0.035), at(box(0.014, 0.014, 0.03, 0x59656b), dw - 0.035, 0.09, -0.02), at(box(0.014, 0.014, 0.03, 0x59656b), dw - 0.035, -0.09, -0.02)), matProp);
-    this.door.add(door);
-    this.door.position.set(mx - 0.285, Y + 0.2, 3.5);
+    const door = merge(slab(dw, 0.045, dw / 2, 0.143), slab(dw, 0.045, dw / 2, -0.143), slab(0.05, 0.25, 0.025, 0), slab(0.07, 0.25, dw - 0.035, 0), at(cyl(0.01, 0.01, 0.2, 0x59656b, 8), dw - 0.035, 0, -0.035), at(box(0.014, 0.014, 0.03, 0x59656b), dw - 0.035, 0.09, -0.02), at(box(0.014, 0.014, 0.03, 0x59656b), dw - 0.035, -0.09, -0.02));
+    this.doors.push((this.door = new Swing('microwave door', new THREE.Vector3(mx - 0.285, Y + 0.2, 3.5), dw, 0.33, 1, 2.75, door, new THREE.Vector3(dw - 0.035, 0, -0.035))));
     this.microDoor = new THREE.Mesh(new THREE.PlaneGeometry(0.43, 0.25).rotateY(Math.PI), new THREE.MeshBasicMaterial({ color: 0x1a2422, transparent: true, opacity: 0.55, toneMapped: false, side: THREE.DoubleSide }));
     this.microDoor.position.set(0.265, 0, 0);
-    this.door.add(this.microDoor);
-    this.door.rotation.y = DOOR_OPEN;
-    g.scene.add(this.door, this.clock.mesh);
+    this.door.root.add(this.microDoor);
+    g.scene.add(this.clock.mesh);
     // Cupboards under the worktop, and tiles behind it.
-    for (const [x, w] of [[-2.05, 0.92], [-1.1, 0.9], [-0.15, 0.9], [0.8, 0.9], [1.75, 0.9]]) {
+    for (const [x, w] of [[-2.05, 0.92], [-1.1, 0.9], [-0.15, 0.9], [1.75, 0.9]]) {
       p.push(at(box(w, 0.6, 0.016, [0x9a978c, 0xd2cdbd], 0.006), x, 0.42, 3.395), at(box(w - 0.12, 0.48, 0.006, [0x8c897f, 0xc0bbab], 0.003), x, 0.42, 3.387), at(box(0.16, 0.014, 0.02, 0x59656b, 0.004), x, 0.67, 3.378));
     }
+    // The one that opens.
+    const cw = (CUPBOARD.x1 - CUPBOARD.x0) / 2 - 0.004;
+    for (const s of [1, -1] as const) {
+      const leaf = merge(at(box(cw, 0.6, 0.016, [0x9a978c, 0xd2cdbd], 0.006), (s * cw) / 2), at(box(cw - 0.1, 0.48, 0.006, [0x8c897f, 0xc0bbab], 0.003), (s * cw) / 2, 0, -0.01), at(box(0.016, 0.13, 0.022, 0x59656b, 0.004), s * (cw - 0.035), 0.18, -0.02));
+      this.doors.push(new Swing('cupboard', new THREE.Vector3(s > 0 ? CUPBOARD.x0 : CUPBOARD.x1, 0.42, 3.395), cw, 0.6, s, 2.1, leaf, new THREE.Vector3(s * (cw - 0.035), 0.18, -0.03)));
+    }
+    // Light switch.
+    const L = SPOT.lights;
+    p.push(at(box(0.1, 0.14, 0.014, 0x3a3428, 0.004), L.x, L.y, L.z));
+    this.buttons.push(
+      new Button(new THREE.Vector3(L.x, L.y, L.z - 0.014), 0.075, box(0.034, 0.06, 0.022, 0xf4efe2, 0.004), () => {
+        g.store.lightsOn = !g.store.lightsOn;
+        g.sfx.metal(L, 0.25);
+      }, new THREE.Vector3(0, 0, 1), 'lights'),
+    );
     for (let r = 0; r < 4; r++) {
       p.push(at(box(4.4, 0.004, 0.003, 0x75827f), -0.2, Y + 0.13 + r * 0.11, 3.929));
       for (let i = 0; i < 21; i++) p.push(at(box(0.004, 0.11, 0.003, 0x75827f), -2.3 + i * 0.21 + (r % 2) * 0.1, Y + 0.185 + r * 0.11, 3.929));
@@ -314,7 +373,7 @@ export class Stations {
     const names: [string, number, number, number][] = [
       ['ORDERS HERE', -0.98, 1.76, 0],
       ['SCAN', 0.42, 1.855, 0],
-      ['GRILL', gx, 3.375, Math.PI],
+      ['GRILL', gx + 0.3, 3.39, Math.PI],
       ['FRYER', fx, 3.425, Math.PI],
       ['MICROWAVE', mx, 3.46, Math.PI],
     ];
@@ -345,15 +404,14 @@ export class Stations {
     this.setOrder(null);
   }
 
-  private addBin(id: string, x: number, z: number, p: THREE.BufferGeometry[], c: number, tall = false) {
+  private addBin(id: string, x: number, z: number, p: THREE.BufferGeometry[], c: number, tall = false, d = 0.3) {
     const h = tall ? 0.05 : 0.1;
     const w = 0.24;
-    const d = 0.3;
     p.push(at(box(w, 0.01, d, 0x3a4348), x, TOP + 0.005, z), at(box(w - 0.03, h * 0.62, d - 0.03, c, 0.015), x, TOP + h * 0.31, z));
     for (const s of [-1, 1]) p.push(at(box(0.014, h, d, 0x9aa7ab), x + (s * w) / 2, TOP + h / 2, z), at(box(w, h, 0.014, 0x9aa7ab), x, TOP + h / 2, z + (s * d) / 2));
     // A few dummy items so each bin reads at a glance.
     const heap = [[-0.05, -0.07, 0.3], [0.05, 0.05, -0.4], [-0.03, 0.08, 1.1], [0.05, -0.06, 2]];
-    for (const [dx, dz, r] of heap) p.push(at(g.items.sample(id), x + dx, TOP + h * 0.62 + (tall ? 0.062 : 0.014), z + dz, tall ? 0 : 0.15, r));
+    for (const [dx, dz, r] of heap) p.push(at(g.items.sample(id), x + dx, TOP + h * 0.62 + (tall ? 0.062 : 0.014), z + (dz * d) / 0.3, tall ? 0 : 0.15, r));
     g.physics.staticBox(x, TOP + h / 2, z, w, h, d);
     this.bins.push({ id, zone: aabb(x, TOP + 0.12, z, w + 0.03, 0.26, d + 0.03), pos: new THREE.Vector3(x, TOP + 0.1, z) });
   }
@@ -499,7 +557,9 @@ export class Stations {
   }
   private startMicro() {
     if (this.micro.on) return;
-    this.micro = { on: true, t: 3.6 };
+    this.micro = { on: true, t: 3.6, shut: false };
+    // It is keen: it shuts its own door.
+    this.door.swing(false);
     g.sfx.clack({ x: 1.35, y: 1.1, z: 3.5 }, 5, true);
   }
 
@@ -583,12 +643,15 @@ export class Stations {
       }
     }
 
-    // Grill.
+    // Grill. Iron takes a moment to heat up and longer to cool down.
+    this.grillHeat = clamp(this.grillHeat + dt * (this.grill.on ? 0.6 : -0.3), 0, 1);
+    this.oilHeat = clamp(this.oilHeat + dt * (this.fryer.on ? 0.5 : -0.25), 0, 1);
+    const searing = this.grillHeat > 0.35;
     let hot = 0;
     for (const it of g.items.inZone(SPOT.grill)) {
-      if (it.held && it.pos.y > TOP + 0.12) continue;
+      if (!searing || (it.held && it.pos.y > TOP + 0.12)) continue;
       hot++;
-      if (it.def.cooks || it.def.volatile || it.stack.length) g.items.warm(it, dt * 0.13);
+      if (it.def.cooks || it.def.volatile || it.stack.length) g.items.warm(it, dt * 0.13 * this.grillHeat);
       if (Math.random() < dt * 3) g.fx.emit('smoke', it.pos, 1, it.cook > 1.5 ? 0x222222 : 0xcccccc, 0.15);
       // Fat spits.
       if (Math.random() < dt * 5) g.fx.emit('drop', it.pos, 2, 0xffd27a, 1.1, { x: 0, y: 1, z: 0 });
@@ -599,8 +662,9 @@ export class Stations {
     // Fryer.
     let dip = 0;
     for (const it of g.items.inZone(SPOT.fryer)) {
+      if (this.oilHeat < 0.35) break;
       dip++;
-      it.heat += dt * 0.35;
+      it.heat += dt * 0.35 * this.oilHeat;
       if (it.def.volatile && it.heat > 0.85) g.items.explode(it);
       else if (it.heat > 0.7 && !it.fried) {
         it.heat = 0;
@@ -610,9 +674,11 @@ export class Stations {
       if (Math.random() < dt * 14) g.fx.emit('drop', it.pos, 2, 0xf0b83a, 0.8);
       if (Math.random() < dt * 5) g.fx.emit('smoke', { x: it.pos.x, y: TOP + 0.08, z: it.pos.z }, 1, 0xe8e4d8, 0.25, { x: 0, y: 1, z: 0 });
     }
-    this.oilT += dt * (dip ? 11 : 1.6);
+    this.oilT += dt * (dip ? 11 : 1.6) * this.oilHeat;
     this.oilTex.offset.x = (Math.floor(this.oilT) % 3) / 3;
-    this.heat.material.color.setScalar(0.35 + this.heatNow * 1.1 + Math.sin(g.time * 7) * 0.05 * (0.3 + this.heatNow));
+    this.heat.material.color.setScalar(0.03 + this.grillHeat ** 2 * (0.5 + this.heatNow * 0.95 + Math.sin(g.time * 7) * 0.05 * (0.3 + this.heatNow)));
+    [this.grill, this.fryer].forEach((d, i) => this.lamps.setColorAt(i, _c.setHex(d.on ? 0xff5a1a : 0x2a1208)));
+    this.lamps.instanceColor!.needsUpdate = true;
     g.sfx.loop('fryer', { x: 0.35, y: 1, z: 3.7 }, 'sizzle', dip ? 0.2 : 0);
 
     // Faces on the grill count too.
@@ -622,7 +688,7 @@ export class Stations {
       for (const c of g.cast.active)
         for (const part of [0, 1, 3, 5]) {
           const p = c.rig.pos[part];
-          if (inBox(p, SPOT.grill, 0.08) || inBox(p, SPOT.fryer, 0.08)) {
+          if ((searing && inBox(p, SPOT.grill, 0.08)) || (this.oilHeat > 0.35 && inBox(p, SPOT.fryer, 0.08))) {
             c.hit(part, 7, { x: 0, y: 0.6, z: -1 }, 1, 'heat');
             g.fx.emit('smoke', p, 6, 0x333333, 0.6);
             g.sfx.splat(p);
@@ -632,24 +698,36 @@ export class Stations {
 
     // Microwave.
     const mz = SPOT.micro;
-    if (this.micro.on) {
+    for (const d of this.doors) d.update(dt);
+    if (this.micro.on && !this.door.open) this.micro.shut = true;
+    if (this.micro.on && this.micro.shut && this.door.open) {
+      // Opened half way through, like everybody does.
+      this.micro.on = false;
+      g.sfx.click({ x: 1.35, y: 1.1, z: 3.5 });
+    }
+    if (this.micro.on && this.micro.shut) {
       const before = this.micro.t;
       this.micro.t -= dt;
       const inside = g.items.inZone(mz);
       for (const it of inside) {
         g.items.warm(it, dt * 0.29);
+        if (it.gone) {
+          // Whatever that was, it is on the walls now.
+          this.door.fling();
+          this.micro.on = false;
+          break;
+        }
         if (it.def.metal && !it.def.volatile && Math.random() < dt * 9) {
           g.fx.emit('spark', it.pos, 6, 0x9fe8ff, 3);
           g.sfx.buzz(it.pos);
         }
       }
-      if (this.micro.t <= 0) {
+      if (this.micro.on && this.micro.t <= 0) {
         this.micro.on = false;
         g.sfx.bell({ x: 1.35, y: 1.2, z: 3.6 });
-        if (inside.some((i) => i.def.metal)) g.fx.blast({ x: 1.35, y: TOP + 0.2, z: 3.6 }, 1.3, 3);
+        if (inside.some((i) => i.def.metal && !i.gone)) this.door.fling(), g.fx.blast({ x: 1.35, y: TOP + 0.2, z: 3.6 }, 1.3, 3);
       } else if (Math.floor(before * 4) !== Math.floor(this.micro.t * 4)) this.microDoor.material.opacity = rand(0.45, 0.62);
     }
-    this.door.rotation.y += ((this.micro.on ? 0 : DOOR_OPEN) - this.door.rotation.y) * damp(this.micro.on ? 16 : 6, dt);
     this.microDoor.material.color.setHex(this.micro.on ? 0xffd27a : 0x1a2422);
     // Never been set. Nobody knows how.
     const t = this.micro.on ? `0:0${Math.ceil(this.micro.t)}` : g.store.creep ? '1:00' : g.time % 2 < 1 ? '12:00' : '';
@@ -745,11 +823,13 @@ export class Stations {
     this.drawerWant = 0;
     this.pour = null;
     this.micro.on = false;
+    this.doors.forEach((d) => d.reset());
+    this.grill.on = this.fryer.on = true;
+    this.grillHeat = this.oilHeat = 1;
     (this.lockLamp.material as THREE.MeshBasicMaterial).color.setHex(0x35d063);
   }
 }
 const _a = new THREE.Vector3();
-/** How far round the microwave door hangs when nothing is cooking. */
-const DOOR_OPEN = 2.75;
+const _c = new THREE.Color();
 const MSGS = ['NOT A PRODUCT', 'NOT HUMAN', 'EXPIRED 1887', 'RECALLED ITEM', 'WHAT IS THAT'];
 const pickMsg = () => MSGS[Math.floor(Math.random() * MSGS.length)];

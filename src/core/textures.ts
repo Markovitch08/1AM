@@ -310,15 +310,24 @@ export function makeAtlas() {
       for (let x = -1; x < 4; x++) fill(c, ['#7f4a3c', '#8a5342', '#744236'][(r * 3 + x + 3) % 3], x * 36 + (r % 2) * 18 + 1, r * 16 + 1, 34, 14);
   });
   put('wall', (c) => {
-    // Interior wall panel: two-tone paint with a stripe, worn at the bottom.
-    fill(c, '#d9dcc6');
-    fill(c, '#2c8f86', 0, 70, S, 58);
-    fill(c, '#ef6a3d', 0, 64, S, 6);
-    fill(c, '#1d5f5a', 0, 118, S, 10);
-    c.globalAlpha = 0.06;
-    for (let i = 0; i < 90; i++) fill(c, i % 2 ? '#000' : '#fff', (i * 53) % S, (i * 37) % S, 3, 2);
+    // Interior wall panel: two-tone paint, scuffed and coming away from the plaster.
+    fill(c, '#bdb997');
+    fill(c, '#35706a', 0, 70, S, 58);
+    fill(c, '#b4583a', 0, 64, S, 6);
+    fill(c, '#1b3d3a', 0, 118, S, 10);
+    c.globalAlpha = 0.16;
+    for (let i = 0; i < 46; i++) fill(c, i % 3 ? '#2a1c08' : '#fff', (i * 53) % S, (i * 37) % S, 1 + (i % 5), 1 + (i % 3));
+    // Damp coming down from the ceiling.
+    for (let i = 0; i < 15; i++) fill(c, '#4a3510', (i * 31) % S, 0, 2 + (i % 4), 9 + ((i * 17) % 40));
     c.globalAlpha = 1;
-    fill(c, 'rgba(0,0,0,.18)', 0, 0, 1, S);
+    for (const [x, y, w, h] of [[12, 78, 9, 5], [18, 82, 6, 7], [97, 92, 13, 4], [101, 96, 6, 9], [58, 110, 17, 5], [70, 20, 7, 4]]) {
+      fill(c, '#7d745a', x - 1, y - 1, w + 2, h + 2);
+      fill(c, '#a59a7c', x, y, w, h);
+    }
+    // Shoe marks.
+    c.fillStyle = 'rgba(12,10,8,.5)';
+    for (let i = 0; i < 9; i++) c.fillRect((i * 43) % 118, 101 + ((i * 7) % 14), 5 + (i % 6), 1);
+    fill(c, 'rgba(0,0,0,.4)', 0, 0, 1, S);
   });
   put('crate', (c) => {
     fill(c, '#a87f4e');
@@ -334,7 +343,7 @@ export function makeAtlas() {
   atlas.magFilter = THREE.NearestFilter;
   atlas.minFilter = THREE.LinearMipmapLinearFilter;
   atlas.anisotropy = 4;
-  matProp = lit(new THREE.MeshLambertMaterial({ map: atlas, vertexColors: true }));
+  matProp = lit(new THREE.MeshLambertMaterial({ map: atlas, vertexColors: true }), 0.8);
   matGlow = new THREE.MeshBasicMaterial({ map: atlas, vertexColors: true, toneMapped: false });
 }
 
@@ -357,22 +366,48 @@ export function floorTexture(x0: number, z0: number, w: number, d: number, block
   const px = 64;
   return canvasTex(w * px, d * px, (c) => {
     const t = px / 2;
+    const rnd = (k: number) => {
+      const v = Math.sin(k * 12.9898) * 43758.5453;
+      return v - Math.floor(v);
+    };
     for (let y = 0; y < d * 2; y++)
       for (let x = 0; x < w * 2; x++) {
         const alt = (x + y) % 2;
-        const n = ((x * 7919 + y * 104729) % 13) / 13;
-        c.fillStyle = alt ? `hsl(42 ${20 + n * 6}% ${70 + n * 5}%)` : `hsl(168 ${24 + n * 8}% ${35 + n * 5}%)`;
+        const k = x * 131 + y * 17;
+        const n = rnd(k);
+        c.fillStyle = alt ? `hsl(${40 + n * 6} ${20 + n * 8}% ${50 + n * 12}%)` : `hsl(164 ${18 + n * 10}% ${22 + n * 7}%)`;
         c.fillRect(x * t, y * t, t, t);
-        c.fillStyle = 'rgba(0,0,0,.14)';
+        c.fillStyle = 'rgba(14,9,3,.5)';
         c.fillRect(x * t, y * t, t, 1);
         c.fillRect(x * t, y * t, 1, t);
+        if (rnd(k + 5) > 0.93) {
+          // A corner has gone, and there is something black underneath.
+          c.fillStyle = '#1d1812';
+          c.fillRect(x * t + 1, y * t + 1, 5 + n * 9, 4 + rnd(k + 6) * 6);
+          c.fillRect(x * t + 1, y * t + 1, 3 + n * 4, 8 + rnd(k + 7) * 8);
+        } else if (rnd(k + 8) > 0.88) {
+          c.fillStyle = 'rgba(16,11,6,.7)';
+          let cx = x * t + rnd(k + 9) * t;
+          for (let q = 0; q < t; q++) c.fillRect((cx += (rnd(k + q * 3) - 0.5) * 2.4), y * t + q, 1, 1);
+        }
       }
-    c.globalAlpha = 0.09;
-    for (let i = 0; i < 260; i++) {
-      c.fillStyle = i % 3 ? '#2a1a08' : '#fff';
-      c.fillRect((i * 97.3) % (w * px), (i * 61.7) % (d * px), 2 + (i % 9), 1 + (i % 3));
+    // Scuffs, gum, and things nobody mopped up.
+    for (let i = 0; i < 520; i++) {
+      c.fillStyle = i % 4 ? 'rgba(24,14,4,.24)' : 'rgba(255,240,210,.1)';
+      c.fillRect(rnd(i) * w * px, rnd(i + 900) * d * px, 1 + (i % 11), 1 + (i % 3));
     }
-    c.globalAlpha = 1;
+    for (let i = 0; i < 60; i++) disc(c, rnd(i + 50) * w * px, rnd(i + 75) * d * px, 1 + (i % 3), 'rgba(20,16,14,.7)');
+    for (let i = 0; i < 17; i++) {
+      const [x, y, r] = [rnd(i + 11) * w * px, rnd(i + 37) * d * px, 12 + rnd(i + 71) * 26];
+      for (let q = 0; q < 6; q++) disc(c, x + (rnd(i * 7 + q) - 0.5) * r * 1.3, y + (rnd(i * 5 + q) - 0.5) * r, r * (0.4 + rnd(i + q) * 0.5), i % 3 ? 'rgba(50,28,8,.13)' : 'rgba(10,20,14,.15)');
+    }
+    // The way everybody walks: door to till.
+    const path = c.createLinearGradient((0 - x0 - 1.1) * px, 0, (0 - x0 + 1.1) * px, 0);
+    path.addColorStop(0, 'rgba(20,12,4,0)');
+    path.addColorStop(0.5, 'rgba(20,12,4,.34)');
+    path.addColorStop(1, 'rgba(20,12,4,0)');
+    c.fillStyle = path;
+    c.fillRect((0 - x0 - 1.1) * px, 0, 2.2 * px, (1.3 - z0) * px);
     c.globalCompositeOperation = 'multiply';
     c.filter = 'blur(9px)';
     for (const [bx, bz, bw, bd] of blocks) {
@@ -384,16 +419,42 @@ export function floorTexture(x0: number, z0: number, w: number, d: number, block
   });
 }
 
+/** Two tiles by two, so the bad ones do not come round every time. */
 export const ceilingTexture = () => {
-  const t = canvasTex(128, 128, (c) => {
-    fill(c, '#a9ada0');
-    for (let i = 0; i < 160; i++) fill(c, i % 2 ? '#999e90' : '#b6baac', (i * 41) % S, (i * 73) % S, 2, 2);
-    fill(c, '#6d726a', 0, 0, S, 4);
-    fill(c, '#6d726a', 0, 0, 4, S);
+  const t = canvasTex(256, 256, (c) => {
+    fill(c, '#8d8b75', 0, 0, 256, 256);
+    for (let i = 0; i < 700; i++) fill(c, ['#7a7863', '#9c9a84', '#5f5d4c'][i % 3], (i * 41.3) % 256, (i * 73.7) % 256, 2, 2);
+    // Something is leaking up there.
+    for (const [x, y, r] of [[60, 74, 38], [206, 196, 15]]) {
+      disc(c, x, y, r, 'rgba(74,48,12,.3)', r * 0.7);
+      disc(c, x + 2, y - 2, r * 0.84, 'rgba(141,132,96,.45)', r * 0.56);
+    }
+    for (const k of [0, 128]) {
+      fill(c, '#45453a', 0, k, 256, 4);
+      fill(c, '#45453a', k, 0, 4, 256);
+    }
   });
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 };
+
+/** Years on a wall next to a fryer: yellowed, splashed and curling. For signs once they are drawn. */
+export function age(c: CanvasRenderingContext2D, w: number, h: number) {
+  c.save();
+  c.globalCompositeOperation = 'multiply';
+  fill(c, '#d8c79c', 0, 0, w, h);
+  const r = (k: number) => Math.abs(Math.sin(k * 91.7) * 4375.85) % 1;
+  for (let i = 0; i < 26; i++) disc(c, r(i) * w, r(i + 40) * h, 1 + r(i + 80) ** 4 * h * 0.1, 'rgba(120,78,24,.3)');
+  for (let i = 0; i < 9; i++) fill(c, 'rgba(96,64,24,.3)', r(i + 9) * w, r(i + 19) * h * 0.4, 2 + (i % 3), h * (0.1 + r(i + 29) * 0.4));
+  const edge = c.createLinearGradient(0, 0, 0, h);
+  edge.addColorStop(0, 'rgba(60,36,10,.5)');
+  edge.addColorStop(0.18, 'rgba(60,36,10,0)');
+  edge.addColorStop(0.8, 'rgba(60,36,10,0)');
+  edge.addColorStop(1, 'rgba(40,24,8,.6)');
+  c.fillStyle = edge;
+  c.fillRect(0, 0, w, h);
+  c.restore();
+}
 
 export const asphaltTexture = () => {
   const t = canvasTex(128, 128, (c) => {

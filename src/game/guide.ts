@@ -264,6 +264,7 @@ export class Guide {
     const p = this.loose('potato');
     if (!p) return this.bin('potato', skill);
     if (p.held) return { text: 'DROP IT IN THE FRYER', at: FRYER, skill };
+    if (inBox(p.pos, SPOT.fryer) && !g.stations.fryer.on) return { text: 'TURN THE FRYER ON', at: g.stations.fryer.pos, skill };
     return inBox(p.pos, SPOT.fryer) ? { text: 'WAIT FOR THE DING', at: FRYER, skill } : { text: 'PICK UP THE POTATO', at: p.pos, skill };
   }
 
@@ -300,6 +301,7 @@ export class Guide {
       if (cooked) return cooked.held ? onto : { text: 'GRAB IT BEFORE IT BURNS', at: cooked.pos, skill, urgent: inBox(cooked.pos, SPOT.grill) };
       const raw = this.loose(meat, (i) => i.cook < 0.8);
       if (!raw) return this.bin(meat, skill);
+      if (inBox(raw.pos, SPOT.grill) && !raw.held && !g.stations.grill.on) return { text: 'TURN THE GRILL ON', at: g.stations.grill.pos, skill };
       if (inBox(raw.pos, SPOT.grill) && raw.cook > 0) return { text: 'WAIT UNTIL IT IS BROWN', at: raw.pos, skill };
       return raw.held ? { text: 'PUT IT ON THE GRILL', at: GRILL, skill } : { text: `PICK UP THE ${NAMES[meat].toUpperCase()}`, at: raw.pos, skill };
     }

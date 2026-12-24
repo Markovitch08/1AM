@@ -35,7 +35,7 @@ export const NIGHTS: Night[] = [
   },
   {
     title: 'HOT FOOD',
-    call: ['Dale again. Great news, we are legally a restaurant now.', 'Grill is behind you. Pink is raw, brown is good, black is a lifestyle. Recipes are on the wall.', 'Buns, meat and all the wet stuff are in the bins on your left. Drinks are on your right.', 'Last clerk said some customers were "not blinking". He does not work here any more. He does not work anywhere. Anyway! Burgers!'],
+    call: ['Dale again. Great news, we are legally a restaurant now.', 'Grill is behind you. Pink is raw, brown is good, black is a lifestyle. Recipes are on the wall.', 'Meat is right next to the grill. Buns and the wet stuff are in the bins on your left. Drinks are on your right.', 'Last clerk said some customers were "not blinking". He does not work here any more. He does not work anywhere. Anyway! Burgers!'],
     tips: ['Cook meat on the grill behind you', 'Stack it on a bun, put it on the orange mat, ring the bell'],
     beats: [person('marcus', 0, 'hotdog'), person('kyle', 1), person('doug', 0, 'burger'), person('linda', 2), { t: 'oneam', note: 'It is one again.' }, fake('ghoul', 0, 'hotdog'), person('zeke', 1, 'fries'), fake('ghoul', 2)],
     outro: 'Dale: "Health inspector came by. Then he left very fast. That is a pass."',

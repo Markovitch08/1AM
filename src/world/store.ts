@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { g } from '../core/ctx';
 import { at, ball, box, cyl, merge } from '../core/build';
 import { GROUPS, RAPIER, type Ent } from '../core/physics';
-import { asphaltTexture, ceilingTexture, floorTexture, matGlow, matProp, uvOf } from '../core/textures';
+import { age, asphaltTexture, ceilingTexture, floorTexture, matGlow, matProp, uvOf } from '../core/textures';
 import { Panel, wrap } from '../core/ui';
 import { clamp, damp, lerp, rand, type V3 } from '../core/util';
 import { glow, lit } from './light';
-import { COOLER, COUNTERS, DOOR, GONDOLAS, LAMPS, ROOM, TOP, type Rect } from './layout';
+import { COOLER, COUNTERS, CUPBOARD, DOOR, GONDOLAS, LAMPS, ROOM, TOP, type Rect } from './layout';
 
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
 const WALL_H = 2.5;
@@ -332,6 +332,9 @@ export class Store {
   private hemi!: THREE.HemisphereLight;
   private sun!: THREE.DirectionalLight;
   private tubes!: THREE.InstancedMesh;
+  /** The switch on the wall, and what the lamps have made of it so far. */
+  lightsOn = true;
+  private switched = 1;
   private neonMat!: THREE.MeshBasicMaterial;
   private coolerMat!: THREE.MeshBasicMaterial;
   private clock = new Panel(1.0, 0.36, 256, 92);
@@ -360,12 +363,12 @@ export class Store {
 
     const blocks: [number, number, number, number][] = [...Object.values(COUNTERS), ...GONDOLAS, COOLER].map((r) => [r.x, r.z, r.w, r.d]);
     blocks.push([0, R.z0, W, 0.2], [0, R.z1, W, 0.2], [R.x0, cz, 0.2, D], [R.x1, cz, 0.2, D]);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(-Math.PI / 2), lit(new THREE.MeshLambertMaterial({ map: floorTexture(R.x0, R.z0, W, D, blocks) })));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(-Math.PI / 2), lit(new THREE.MeshLambertMaterial({ map: floorTexture(R.x0, R.z0, W, D, blocks) }), 0.55));
     floor.position.set(cx, 0.002, cz);
     floor.receiveShadow = true;
     const ct = ceilingTexture();
-    ct.repeat.set(W / 0.6, D / 0.6);
-    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(Math.PI / 2), lit(new THREE.MeshLambertMaterial({ map: ct })));
+    ct.repeat.set(W / 1.2, D / 1.2);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(Math.PI / 2), lit(new THREE.MeshLambertMaterial({ map: ct }), 0.7));
     ceil.position.set(cx, R.h, cz);
     g.scene.add(floor, ceil);
 
@@ -427,7 +430,21 @@ export class Store {
     counter(COUNTERS.front, 0x2c8f86);
     counter(COUNTERS.left, 0x2c8f86);
     counter(COUNTERS.right, 0x2c8f86);
-    counter(COUNTERS.kitchen, 0x8b979b);
+    // The kitchen one is hollow behind its double doors.
+    const K = COUNTERS.kitchen;
+    const C0 = CUPBOARD;
+    parts.push(at(box(K.w + 0.02, 0.05, K.d + 0.02, top, 0.02), K.x, TOP - 0.025, K.z));
+    P.staticBox(K.x, (TOP + C0.y1) / 2, K.z, K.w, TOP - C0.y1, K.d, 0.9);
+    const carcass = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, collide = true) => {
+      parts.push(at(box(x1 - x0, y1 - y0, z1 - z0, [0x3a3f3c, 0x8b979b]), (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
+      if (collide) P.staticBox((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, x1 - x0, y1 - y0, z1 - z0, 0.9);
+    };
+    carcass(K.x - K.w / 2 + 0.03, C0.x0, 0.05, TOP - 0.05, 3.43, 3.97);
+    carcass(C0.x1, K.x + K.w / 2 - 0.03, 0.05, TOP - 0.05, 3.43, 3.97);
+    carcass(C0.x0, C0.x1, C0.y1, TOP - 0.05, 3.43, 3.97, false);
+    carcass(C0.x0, C0.x1, 0.02, C0.y0, 3.43, 3.97);
+    carcass(C0.x0, C0.x1, C0.y0, C0.y1, C0.z1, 3.97);
+    g.nav.add({ ...K });
     parts.push(at(box(5.2, 0.1, 0.03, 0xef6a3d), 0, 0.62, COUNTERS.front.z - 0.31));
     parts.push(at(box(5.2, 0.05, 0.03, 0xf3c51b), 0, 0.52, COUNTERS.front.z - 0.31));
     // Stainless splashback behind the kitchen counter.
@@ -468,7 +485,7 @@ export class Store {
   private outside() {
     const at2 = asphaltTexture();
     at2.repeat.set(26, 26);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), lit(new THREE.MeshLambertMaterial({ map: at2, color: 0x9aa3b5 })));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), lit(new THREE.MeshLambertMaterial({ map: at2, color: 0x9aa3b5 }), 0.6));
     ground.position.set(0, -0.012, -3);
     g.scene.add(ground);
 
@@ -569,6 +586,7 @@ export class Store {
     c.textAlign = 'center';
     c.fillStyle = '#ffe14f';
     c.fillText('1AM MART', w / 2, h * 0.48, w - 20);
+    age(c, w, h);
   }
 
   private furniture() {
@@ -678,6 +696,7 @@ export class Store {
         c.font = '600 32px "Barlow Condensed"';
         c.fillText(b, 214, y);
       });
+      age(c, w, h);
     });
     how.mesh.position.set(-1.05, 1.98, ROOM.z1 - 0.09);
     how.mesh.rotation.y = Math.PI;
@@ -697,6 +716,7 @@ export class Store {
       c.textBaseline = 'middle';
       c.textAlign = 'center';
       c.fillText('HOT FOOD  \u2022  COLD FOOD  \u2022  WE SEE YOU  \u2022  FOOD', w / 2, h / 2 + 2);
+      age(c, w, h);
     });
     const back = fas.mesh.clone();
     fas.mesh.position.set(0, 2.72, 1.365);
@@ -724,6 +744,7 @@ export class Store {
       c.fillStyle = '#333';
       c.font = '28px VT323';
       wrap(c, `last: ${last}`, w - 40).slice(0, 2).forEach((l, i) => c.fillText(l, w / 2, 186 + i * 24));
+      age(c, w, h);
     });
   }
 
@@ -760,6 +781,7 @@ export class Store {
     this.furn.forEach((f) => f.repair());
     this.door.repair();
     this.power = 1;
+    this.lightsOn = true;
     this.creep = 0;
     this.dawn = 0;
     g.nav.dirty = true;
@@ -777,7 +799,8 @@ export class Store {
 
     this.powerNow += (this.power - this.powerNow) * damp(9, dt);
     this.creepNow += (this.creep - this.creepNow) * damp(0.9, dt);
-    let k = this.powerNow;
+    this.switched += ((this.lightsOn ? 1 : 0) - this.switched) * damp(22, dt);
+    let k = this.powerNow * this.switched;
     if (g.time < this.flickUntil) {
       k *= Math.sin(g.time * 47) * Math.sin(g.time * 31) > -0.1 ? 1 : 0.12;
       if (Math.random() < 0.1) g.sfx.buzz({ x: 0, y: 2.8, z: 0 });
@@ -789,17 +812,17 @@ export class Store {
     this.hemi.color.copy(this.cA.setHex(0xcfe6e0)).lerp(this.cB.setHex(0x7fb4a0), w).lerp(this.cB.setHex(0xffc79a), d * 0.6);
     this.sun.intensity = lerp(0.03, 0.45 - w * 0.3, k) + d * 0.9;
     this.sun.color.copy(this.cA.setHex(0xfff2d8)).lerp(this.cB.setHex(0xa8e0b8), w);
-    glow[0].setHex(0xfff0d2).lerp(this.cB.setHex(0x8fd89a), w * 0.85).multiplyScalar(lerp(0.02, 5 - w * 3.3, k));
+    glow[0].setHex(0xf6dfa2).lerp(this.cB.setHex(0x8fd89a), w * 0.85).multiplyScalar(lerp(0.02, 5.2 - w * 3.5, k));
     glow[1].setHex(0x7fd4ff).multiplyScalar(lerp(0.9, 4.2 + w * 1.6, k));
     glow[2].setHex(0xff2f4e).multiplyScalar(lerp(1.6, 2.2, k) + w * 2.5);
     // The kitchen keeps an emergency light.
     glow[3].setHex(0xffc27a).lerp(this.cB.setHex(k < 0.4 ? 0xff2a1a : 0xc8e08a), Math.max(w, 1 - k)).multiplyScalar(lerp(1.5, 3.4 - w, k));
     this.neonMat.color.setScalar(clamp(k * (Math.sin(g.time * 3.1) > 0.96 ? 0.3 : 1), 0.12, 1));
-    this.coolerMat.color.setHex(0xbdf4ff).multiplyScalar(0.25 + k * 0.6);
+    this.coolerMat.color.setHex(0xa8dcd6).multiplyScalar(0.22 + k * 0.5);
     for (let i = 0; i < LAMPS.length; i++) {
       // Fourth tube is always on its way out.
       const bad = i === 3 && Math.sin(g.time * 13) * Math.sin(g.time * 5.3) > 0.55 ? 0.25 : 1;
-      this.tubes.setColorAt(i, this.cA.setHex(0xfff8e2).lerp(this.cB.setHex(0xb6f0b8), w * 0.8).multiplyScalar(0.06 + k * bad));
+      this.tubes.setColorAt(i, this.cA.setHex(0xf7e9b8).lerp(this.cB.setHex(0xb6f0b8), w * 0.8).multiplyScalar(0.06 + k * bad));
     }
     this.tubes.instanceColor!.needsUpdate = true;
     const sky = this.cA.setHex(0x070b12).lerp(this.cB.setHex(0x12071c), w).lerp(this.cB.setHex(0xd9805a), d * 0.85);

@@ -6,7 +6,7 @@ import { lit } from './light';
 import { clamp, inBox, pick, rand, type Box3, type V3 } from '../core/util';
 import type { FoodPart } from '../game/orders';
 import { DEFS, halfH, PRODUCTS, reach, type ItemDef } from './itemdefs';
-import { COOLER, GONDOLAS, ROOM, SPOT, TOP } from './layout';
+import { COOLER, CUPBOARD, GONDOLAS, ROOM, SPOT, TOP } from './layout';
 
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
 const ONE = new THREE.Vector3(1, 1, 1);
@@ -465,12 +465,14 @@ export class Items {
     for (const id of owned) if (id in PEGS) this.hang(id);
     this.spawn('pan', { x: 1.75, y: 1.75, z: back }, { pinned: true, rot: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, Math.PI)) });
     this.spawn('extinguisher', { x: 2.42, y: 1.45, z: back }, { pinned: true });
-    this.spawn('spatula', { x: -1.5, y: TOP + 0.012, z: 3.6 }, { asleep: true, rot: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0.4)) });
-    this.spawn('ketchup', { x: 2.18, y: TOP + 0.102, z: 2.12 }, { asleep: true });
-    this.spawn('mustard', { x: 2.18, y: TOP + 0.102, z: 2.26 }, { asleep: true });
+    this.spawn('spatula', { x: 0.82, y: TOP + 0.012, z: 3.72 }, { asleep: true, rot: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0.4)) });
+    this.spawn('ketchup', { x: -1.36, y: TOP + 0.102, z: 1.85 }, { asleep: true });
+    this.spawn('mustard', { x: -1.47, y: TOP + 0.102, z: 1.85 }, { asleep: true });
     this.spawn('gun', { x: 0.68, y: TOP + 0.145, z: 1.8 }, { pinned: true });
     this.spawn('radio', { x: SPOT.radio.x, y: TOP + 0.087, z: SPOT.radio.z }, { asleep: true, rot: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.5) });
     this.spawn('phone', { x: SPOT.phone.x, y: TOP + 0.075, z: SPOT.phone.z }, { pinned: true, rot: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, Math.PI / 2)) });
+    // Whatever the last clerk left under the counter.
+    for (const [id, x, z] of [['bleach', 0.5, 3.74], ['beer', 0.68, 3.76], ['tp', 0.92, 3.7], ['pet', 1.1, 3.74]] as const) this.spawn(id, { x, y: CUPBOARD.y0 + halfH(DEFS[id]) + 0.002, z }, { asleep: true, rot: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI) });
     this.spawn('trash', { x: 1.72, y: 0.252, z: 2.2 }, { asleep: true });
     this.spawn('wetsign', { x: -4.2, y: 0.31, z: 1.5 }, { asleep: true, rot: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.5) });
     for (const [x, y, z] of [[4.6, 0.202, 2.9], [4.55, 0.202, 3.4], [4.6, 0.606, 3.12], [-4.9, 0.202, 3.3]]) this.spawn('crate', { x, y, z }, { asleep: true, rot: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand(-0.2, 0.2)) });

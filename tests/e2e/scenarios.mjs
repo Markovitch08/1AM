@@ -244,6 +244,137 @@ export default [
     },
   },
   {
+    name: 'kitchen: doors, dials and the light switch all do something',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        sandbox();
+        run(0.5);
+        const S = game.stations;
+        const out = {};
+        const [micro, cup] = S.doors;
+        const start = S.buttons.find((b) => b.hint === 'microwave');
+        // Is there anything solid between the player and what is inside?
+        const seen = (x, y) => game.physics.cast({ x, y, z: 3.2 }, { x: 0, y: 0, z: 1 }, 0.62, 0xffffffff)?.ent?.type ?? 'nothing';
+        out.shut = [micro.open, seen(1.35, 1.12), seen(0.5, 0.25)];
+        micro.toggle();
+        cup.toggle();
+        run(1.5);
+        out.open = [micro.open, seen(1.35, 1.12), seen(0.5, 0.25)];
+        // It shuts itself to run, and stops if you open it half way.
+        start.press();
+        run(1);
+        out.cooking = [micro.open, S.micro.on];
+        micro.toggle();
+        run(0.5);
+        out.peeked = [micro.open, S.micro.on];
+        // Grill: off means off, once it has cooled.
+        S.grill.press();
+        run(5);
+        const patty = item('patty', -0.85, 1.12, 3.68);
+        run(4);
+        out.cold = patty.cook;
+        S.grill.press();
+        run(4);
+        out.hot = patty.cook;
+        S.fryer.press();
+        run(5);
+        const potato = item('potato', 0.35, 1.2, 3.68);
+        run(4);
+        out.soggy = [potato.heat, potato.gone];
+        S.fryer.press();
+        run(7);
+        out.fries = game.items.all.some((i) => i.def.id === 'fries' && i.fried);
+        S.buttons.find((b) => b.hint === 'lights').press();
+        run(1);
+        out.dark = game.store.switched;
+        // Bread, meat and toppings are all along the near edge.
+        const reach = (id) => {
+          const b = S.bins.find((b) => b.id === id).pos;
+          return Math.hypot(Math.max(-2 - b.x, 0, b.x - 2), Math.max(1.95 - b.z, 0, b.z - 3.4));
+        };
+        out.reach = Math.max(...['bun', 'patty', 'cheese', 'lettuce', 'tomato', 'hbun', 'sausage'].map(reach));
+        S.grill.set(false);
+        game.director.startNight(0);
+        run(0.2);
+        out.reset = [S.grill.on, S.fryer.on, game.store.lightsOn, S.doors.some((d) => d.open)];
+        out.bad = sane();
+        return out;
+      });
+      assert.deepEqual(r.shut, [false, 'static', 'static']);
+      assert.equal(r.open[0], true);
+      assert.equal(r.open[2], 'item', 'the cupboard has things in it');
+      assert.deepEqual(r.cooking, [false, true]);
+      assert.deepEqual(r.peeked, [true, false]);
+      assert.equal(r.cold, 0, 'nothing cooks on a cold grill');
+      assert(r.hot > 0.15, `cooked ${r.hot}`);
+      assert.deepEqual(r.soggy, [0, false]);
+      assert(r.fries);
+      assert(r.dark < 0.05);
+      assert(r.reach < 0.22, `${r.reach} m past the edge`);
+      assert.deepEqual(r.reset, [true, true, true, false]);
+      assert.equal(r.bad, '');
+    },
+  },
+  {
+    name: 'xr: pull the microwave open, push it shut, turn the grill off',
+    xr: true,
+    run: async (page) => {
+      await page.click('#vr');
+      await page.waitForFunction(() => window.game.renderer.xr.isPresenting && window.game.director.board.open, null, { timeout: 30000 });
+      const r = await page.evaluate(async () => {
+        const g = window.game;
+        const p = g.player;
+        const session = g.renderer.xr.getSession();
+        const frames = async (n) => {
+          for (let i = 0; i < n; i++) await new Promise((ok) => session.requestAnimationFrame(ok));
+        };
+        const pad = device.controllers.right;
+        const put = async (v, n = 2) => {
+          const w = p.input.hands[1].p;
+          const l = p.rig.worldToLocal(v.clone());
+          pad.position.set(l.x + pad.position.x - w.x, l.y + pad.position.y - w.y, l.z + pad.position.z - w.z);
+          await frames(n);
+        };
+        device.position.set(0, 1.65, 0);
+        const d = g.director;
+        d.startSandbox();
+        d.box.customers = d.box.monsters = false;
+        d.gap = 1e9;
+        await frames(10);
+        const door = g.stations.doors[0];
+        const at = (a, r, out = 0) => new THREE.Vector3(door.at.x + Math.cos(a) * r + Math.sin(a) * out, door.at.y, door.at.z - Math.sin(a) * r - Math.cos(a) * out);
+        const log = {};
+        await put(door.handle(new THREE.Vector3()).add({ x: 0, y: 0, z: -0.02 }), 12);
+        pad.updateButtonValue('squeeze', 1);
+        await frames(4);
+        log.grip = p.hands[1].grip?.t;
+        for (let a = 0.05; a < 1.7; a += 0.05) await put(at(a, 0.515, 0.035));
+        log.pulled = door.angle;
+        pad.updateButtonValue('squeeze', 0);
+        await frames(20);
+        log.stays = door.angle;
+        // Round the far side and shove it home with an open hand.
+        await put(at(door.angle + 0.5, 0.4), 12);
+        for (let a = door.angle + 0.4; a > 0.05; a -= 0.05) await put(at(a, 0.4, 0));
+        await frames(30);
+        log.shut = door.angle;
+        const dial = g.stations.grill;
+        log.was = dial.on;
+        await put(dial.pos.clone().add({ x: 0, y: 0, z: -0.3 }), 12);
+        for (let z = 0.28; z > 0.03; z -= 0.02) await put(dial.pos.clone().add({ x: 0, y: 0, z: -z }), 1);
+        await frames(6);
+        log.now = dial.on;
+        return log;
+      });
+      assert.equal(r.grip, 'door');
+      assert(r.pulled > 1.3, `pulled to ${r.pulled}`);
+      assert(r.stays > 1.2, `stayed at ${r.stays}`);
+      assert(r.shut < 0.2, `pushed to ${r.shut}`);
+      assert.deepEqual([r.was, r.now], [true, false]);
+      return JSON.stringify(r);
+    },
+  },
+  {
     name: 'shop: wages buy a bat, it hangs there every night, and it hurts',
     run: async (page) => {
       const r = await page.evaluate(() => {

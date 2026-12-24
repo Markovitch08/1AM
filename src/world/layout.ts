@@ -24,6 +24,8 @@ export const COUNTERS = {
   right: { x: 2.3, z: 2.675, w: 0.6, d: 1.45 },
   kitchen: { x: 0, z: 3.7, w: 5.2, d: 0.6 },
 } satisfies Record<string, Rect>;
+/** The cupboard under the kitchen counter that opens: left and right edge. */
+export const CUPBOARD = { x0: 0.35, x1: 1.25, y0: 0.13, y1: 0.72, z0: 3.4, z1: 3.88 };
 /** Counters you can haul yourself over. */
 export const VAULTS: Rect[] = [COUNTERS.front, COUNTERS.left, COUNTERS.right];
 export const PIT = { x0: -2, x1: 2, z0: 1.95, z1: 3.4 };
@@ -67,4 +69,6 @@ export const SPOT = {
   fryer: aabb(0.35, TOP + 0.06, 3.68, 0.44, 0.3, 0.42),
   micro: aabb(1.35, TOP + 0.2, 3.7, 0.5, 0.3, 0.38),
   dispenser: { x: 2.36, z: 2.98 },
+  /** Light switch, on the back wall between the fryer and the microwave. */
+  lights: { x: 0.84, y: 1.62, z: 3.9 },
 } as const;

@@ -42,6 +42,8 @@ Things worth knowing:
 - Walls, windows and shelves break if you put somebody through them. Dale has insurance: it hardly touches your grade and never your pay.
 - Cash you put in the drawer is yours to keep. Spend it on bats and worse under **Weapons**, on the title and end-of-night boards. What you buy hangs on the wall behind the counter for good.
 - Hit the radio to change the station.
+- Doors open: pull the microwave or the double cupboard by the handle, shove them shut with a palm. On a flat screen, click them.
+- The grill, the fryer and the shop lights have switches. Nothing cooks on a cold grill.
 
 ## Running it
 

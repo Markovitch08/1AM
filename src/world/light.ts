@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GRIME, GRIME_BANDS, GRIME_FRAGMENT, GRIME_FRAGMENT_HEAD, GRIME_VERTEX, GRIME_VERTEX_HEAD } from './grime';
 import { COOLER, COUNTERS, GONDOLAS, LAMPS, TOP } from './layout';
 
 /**
@@ -143,6 +144,7 @@ const uniforms = {
   lvMin: { value: new THREE.Vector3(...MIN) },
   lvInv: { value: new THREE.Vector3(1 / SIZE[0], 1 / SIZE[1], 1 / SIZE[2]) },
   lvGlow: { value: glow },
+  gMap: GRIME,
 };
 
 export function initLight() {
@@ -157,8 +159,11 @@ export function initLight() {
   uniforms.lvMap.value = t;
 }
 
-/** Make a Lambert material read the baked light. Clones do not inherit this: pass each one through. */
-export function lit<T extends THREE.MeshLambertMaterial>(m: T): T {
+/**
+ * Make a Lambert material read the baked light. Clones do not inherit this: pass each one through.
+ * `grime` is how filthy it is, from 0 (left alone) to 1.
+ */
+export function lit<T extends THREE.MeshLambertMaterial>(m: T, grime = 0): T {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 lvMin;\nuniform vec3 lvInv;\nvarying vec3 vLv;').replace(
@@ -182,7 +187,13 @@ export function lit<T extends THREE.MeshLambertMaterial>(m: T): T {
         irradiance += lvGlow[0] * lv.r + lvGlow[1] * lv.g + lvGlow[2] * lv.b + lvGlow[3] * lv.a;
       }`,
     );
+    if (!grime) return;
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>${GRIME_VERTEX_HEAD}`).replace('#include <project_vertex>', `#include <project_vertex>${GRIME_VERTEX}`);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>\n#define GRIME ${grime.toFixed(2)}\nuniform vec3 lvInv;${GRIME_FRAGMENT_HEAD}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>${GRIME_FRAGMENT}`)
+      .replace('#include <opaque_fragment>', `${GRIME_BANDS}\n#include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'lit';
+  m.customProgramCacheKey = () => `lit${grime}`;
   return m;
 }

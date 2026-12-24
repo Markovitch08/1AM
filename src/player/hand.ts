@@ -1,3 +1,4 @@
+import type { Swing } from '../world/swing';
 import * as THREE from 'three';
 import { g } from '../core/ctx';
 import { GROUPS, L, RAPIER, type Ent } from '../core/physics';
@@ -13,6 +14,7 @@ export type Grip =
   | { t: 'item'; item: Item; rel: THREE.Matrix4 }
   | { t: 'char'; char: Character; part: number; local: THREE.Vector3 }
   | { t: 'furn'; furn: Furn; local: THREE.Vector3 }
+  | { t: 'door'; door: Swing }
   | { t: 'climb'; at: THREE.Vector3; rect: Rect };
 
 const _v = new THREE.Vector3();
@@ -65,6 +67,7 @@ export class Hand {
     g.scene.add(this.model);
   }
 
+  private leaving: Swing | null = null;
   /** Seconds until an opened hand can push things again. */
   private softT = 0;
 
@@ -106,7 +109,17 @@ export class Hand {
     chase(b, this.target, null, dt, 16);
 
     const gp = this.grip;
-    if (!gp) return;
+    if (!gp) {
+      // The one just let go of is still in the fingers: opening them is not a shove.
+      if (this.leaving && this.leaving.handle(_v).distanceTo(this.pos) > 0.13) this.leaving = null;
+      for (const d of g.stations.doors) if (d !== this.leaving) d.push(this.pos);
+      return;
+    }
+    if (gp.t === 'door') {
+      if (gp.door.handle(_v).distanceTo(this.target) > 0.45) this.let();
+      else gp.door.pull(this.target);
+      return;
+    }
     if (gp.t === 'item') {
       if (gp.item.gone || !gp.item.ent) {
         this.let();
@@ -199,6 +212,13 @@ export class Hand {
   grab() {
     const p = this.palm(_v2.clone());
     const loose = g.items.grabbable(p, 0.115);
+    const door = g.stations.doors.find((d) => d.handle(_v).distanceTo(p) < 0.1);
+    if (door && (!loose || loose.d > 0.04)) {
+      this.grip = { t: 'door', door };
+      this.solid(false);
+      this.pulse(0.4, 30);
+      return;
+    }
     const bin = g.stations.binAt(p);
     if (bin && (!loose || loose.d > 0.02 || loose.item.def.id === bin.id)) {
       const it = g.items.spawn(bin.id, this.pos);
@@ -258,6 +278,7 @@ export class Hand {
     this.grip = null;
     this.solid(true);
     if (!gp) return;
+    if (gp.t === 'door') this.leaving = gp.door;
     if (gp.t === 'item') {
       // Fingers are still wrapped around it: do not knock it over on the way out.
       this.softT = 0.35;
@@ -319,6 +340,7 @@ export class Hand {
     this.quat.copy(this.targetQ);
     // Visually lag a touch when blocked, but never show the hand far from where the player's real one is.
     this.model.position.copy(this.grip && this.grip.t !== 'climb' ? this.target : this.pos);
+    if (this.grip?.t === 'door') this.grip.door.handle(this.model.position);
     if (this.grip?.t === 'item' && this.grip.item.ent && !this.grip.item.gone) {
       _m.copy(this.grip.rel).invert().premultiply(this.grip.item.m).decompose(this.model.position, this.model.quaternion, _v);
     } else {
@@ -341,6 +363,7 @@ export class Hand {
       c = d.grip ? 0.8 : clamp(0.86 - half * 7.5, 0.18, 0.8);
       if (d.id === 'gun' || d.id === 'extinguisher') return this.skin.pose(0.7, 0.4 + this.index * 0.35, c, dt);
     } else if (gp.t === 'climb') c = 0.4;
+    else if (gp.t === 'door') c = 0.75;
     this.skin.pose(c * 0.8, c, c, dt);
   }
 }
