@@ -13,6 +13,7 @@ import { clamp } from './core/util';
 import { Cast } from './chars/cast';
 import { onContact } from './chars/combat';
 import { Director } from './game/director';
+import { PEOPLE } from './game/people';
 import { loadHands } from './player/handmodel';
 import { Player } from './player/player';
 import { Items } from './world/items';
@@ -227,7 +228,7 @@ function step(real: number, xr?: XRFrame) {
   p.input.flush();
 }
 
-if (params.has('debug')) Object.assign(window, { game: g, perf, stepGame: step, beginGame: begin, THREE });
+if (params.has('debug')) Object.assign(window, { game: g, perf, stepGame: step, beginGame: begin, THREE, PEOPLE_BY_ID: Object.fromEntries(PEOPLE.map((p) => [p.id, p])) });
 
 boot().catch((e) => {
   console.error(e);

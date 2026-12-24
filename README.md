@@ -1,0 +1,75 @@
+# 1AM
+
+A WebXR night shift. You are the only clerk at a convenience store. Ring people up, cook them something, and deal with whatever comes in once the clock sticks at 1:00.
+
+![Swinging a bat at a ghoul between the shelves](docs/fight.jpg)
+
+Built for Quest 3 and 3S in the headset's own browser. It also runs on a computer with mouse and keyboard.
+
+## Playing
+
+**Story** is seven nights. Your manager phones, customers arrive, the clock stops, and somebody in the queue is not a customer. Each night adds something: hot food, ghosts, the security monitor, blackouts, copycats, and the Regional Manager.
+
+**Sandbox** never ends. It has a control board for summoning anything, changing gravity and repairing the store.
+
+| | VR | Mouse and keyboard |
+|---|---|---|
+| Punch | Swing. Speed is damage | Left click |
+| Grab, press | Grip, or just push the button | Right click or E |
+| Use what you hold | Trigger | Hold left click |
+| Throw | Let go mid-swing | Left click |
+| Walk, run | Left stick, click to run | WASD, Shift |
+| Turn | Right stick | Mouse |
+| Vault the counter | Grab it and pull, or A | Space |
+| Menu | Y | M |
+
+Things worth knowing:
+
+- Slide products over the red glass to scan them, then hit the gold bell. Cash goes in the drawer.
+- Food goes on the orange mat. Recipes are on the wall behind you. Pink is raw, black is burnt.
+- Customers can be hit. They complain, then warn you, then fight back. Knock one out and they are gone for the night, and they remember you on the next one.
+- Impostors have glowing eyes on the security monitor. The red button locks the front door.
+- Ghosts can only be hit while they glow. Copycats only move when you are not looking.
+- Walls, windows and shelves break if you put somebody through them.
+
+## Running it
+
+```bash
+npm install
+npm run dev
+```
+
+WebXR only works over HTTPS or on `localhost`. To test on a headset, use the published site, or forward the dev server over USB with `adb reverse tcp:5173 tcp:5173` and open `http://localhost:5173` in the headset.
+
+## Tests
+
+```bash
+npm test
+npm run build && npm run test:e2e
+```
+
+The first runs the rules (orders, grading, saves, night scripts, pathfinding). The second plays the built game in headless Chromium, including every story night and a session on an emulated Quest 3. It needs Playwright (`npm install --no-save playwright && npx playwright install chromium`).
+
+Add `?debug` to the address for `window.game`, and `?low` to force the headset graphics profile on a computer.
+
+## Publishing
+
+`.github/workflows/ci.yml` builds and tests every push, and publishes the default branch to GitHub Pages. In the repository settings, set Pages > Source to "GitHub Actions" once.
+
+## Layout
+
+| Folder | What is in it |
+|---|---|
+| `src/core` | Physics wrapper, sound synthesis, textures, particles, text |
+| `src/world` | The store, breakable walls, items, cooking and counter machines, pathfinding |
+| `src/player` | Controllers, hands, movement, vaulting |
+| `src/chars` | Ragdolls, animation, customer and monster behaviour, fighting |
+| `src/game` | Nights, customers, monsters, orders, menus, saves |
+
+New customers go in `src/game/people.ts`, monsters in `src/game/monsters.ts` and nights in `src/game/nights.ts`.
+
+## Credits
+
+The player's hands are ["Free Pack - VR Hands (Rigged)"](https://sketchfab.com/3d-models/free-pack-vr-hands-rigged-b3b8309e59c748e3956531c8f57dd233) by [PolyOne Studio](https://sketchfab.com/polyone), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: texture reduced to 1024 px, idle animation removed, finger poses made in code, cuffs added.
+
+Everything else, sound included, is generated in code. Uses [three.js](https://threejs.org), [Rapier](https://rapier.rs) and the Bungee, VT323 and Barlow Condensed fonts.

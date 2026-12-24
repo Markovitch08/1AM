@@ -1,0 +1,403 @@
+import assert from 'node:assert/strict';
+
+const shot = (page, name) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
+
+export default [
+  {
+    name: 'checkout: scan, bell, cash, drawer',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = sandbox();
+        const b = d.visit(PEOPLE_BY_ID.priya, 1, []);
+        const came = run(60, () => d.current === b && b.asked === 2);
+        const it = b.brought[0];
+        it.ent.body.setTranslation({ x: 0.42, y: 1.05, z: 1.64 }, true);
+        it.wake();
+        run(1);
+        const scans = game.stations.scans.length;
+        d.bell();
+        run(1);
+        const cash = game.items.all.filter((i) => i.def.id === 'cash');
+        for (const c of cash) {
+          c.wake();
+          c.ent.body.setTranslation({ x: 0.98, y: 1.1, z: 1.98 }, true);
+          run(1);
+        }
+        const gone = run(60, () => !b.c.alive);
+        return { came, scans, served: d.stats.served, score: d.stats.scoreSum, pay: d.stats.pay, cash: cash.length, gone, bad: sane() };
+      });
+      assert(r.came > 0, 'customer reached the counter');
+      assert.equal(r.scans, 1);
+      assert.equal(r.served, 1);
+      assert.equal(r.score, 100);
+      assert(r.cash > 0 && r.pay > 0, `paid ${r.pay} from ${r.cash} notes`);
+      assert(r.gone > 0, 'customer went home');
+      assert.equal(r.bad, '');
+    },
+  },
+  {
+    name: 'kitchen: grill, stack, fry, pour, microwave',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        sandbox();
+        const patty = item('patty', -0.85, 1.12, 3.68);
+        item('potato', 0.35, 1.3, 3.68);
+        const cup = item('cup', 2.2, 1.0, 2.74);
+        run(0.5);
+        game.stations.buttons.find((b) => b.hint === 'coffee').press();
+        run(8);
+        const cook = patty.cook;
+        const bun = item('bun', -0.98, 1.0, 1.63);
+        run(0.6);
+        game.items.remove(patty);
+        for (const id of ['patty', 'cheese', 'bun']) {
+          item(id, -0.98, bun.pos.y + 0.12 + bun.stack.length * 0.02, 1.63);
+          run(0.7);
+        }
+        item('soup', 1.35, 1.0, 3.7);
+        run(0.4);
+        game.stations.buttons.find((b) => b.hint === 'microwave').press();
+        run(5);
+        return { cook, fries: game.items.all.some((i) => i.def.id === 'fries' && i.fried), coffee: [cup.fill, cup.level], stack: bun.stack.map((i) => i.def.id), soup: game.items.all.some((i) => i.def.id === 'soup' && i.pos.z > 3.4 && i.pos.x > 1.1 && i.pos.x < 1.6), bad: sane() };
+      });
+      assert(r.cook > 0.7 && r.cook < 1.6, `patty cooked to ${r.cook}`);
+      assert(r.fries, 'potato became fries');
+      assert.equal(r.coffee[0], 'coffee');
+      assert(r.coffee[1] > 0.9);
+      assert.deepEqual(r.stack, ['patty', 'cheese', 'bun']);
+      assert(!r.soup, 'microwaved tin exploded');
+      assert.equal(r.bad, '');
+    },
+  },
+  {
+    name: 'humans: snark, then a fight, then out for the night',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = sandbox();
+        const b = d.visit(PEOPLE_BY_ID.tanner, 1, []);
+        run(60, () => d.current === b && b.asked === 2);
+        const said = [];
+        const say = game.ui.say.bind(game.ui);
+        game.ui.say = (w, t, ...x) => (said.push(t), say(w, t, ...x));
+        const phases = [];
+        for (let i = 0; i < 4 && b.phase !== 'fight'; i++) {
+          punch(b.c, 1, 3);
+          run(1.3);
+          phases.push(b.phase);
+        }
+        const hurt = run(20, () => game.player.health < 100);
+        for (let i = 0; i < 30 && !b.c.out; i++) {
+          punch(b.c, 0, 5);
+          run(0.4);
+        }
+        run(1);
+        return { said, phases, hurt, out: b.c.out, tonight: [...d.koTonight], bad: sane() };
+      });
+      assert(r.said.length >= 3, 'complained along the way');
+      assert.equal(r.phases[0], 'wait', 'one tap is not a war');
+      assert.equal(r.phases.at(-1), 'fight');
+      assert(r.hurt >= 0, 'landed a punch on the player');
+      assert(r.out);
+      assert.deepEqual(r.tonight, ['tanner']);
+      assert.equal(r.bad, '');
+    },
+  },
+  {
+    name: 'throwing people through glass, wall and shelf',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = sandbox();
+        const out = {};
+        for (const [what, x, z, vx, vz] of [['glass', 1.3, -3, 0.2, -7], ['wall', 4.2, 1.2, 7, 0], ['shelf', 0.6, -2, 7, 0]]) {
+          const c = d.visit(PEOPLE_BY_ID.chad, 0, []).c;
+          c.pos.set(x, 0, z);
+          c.morph(c.rig.look, {});
+          run(0.3);
+          const walls = game.store.walls.filter((w) => w.broken).length;
+          const shelves = game.store.furn.filter((f) => f.broken || f.loose).length;
+          c.letGo(new THREE.Vector3(vx, 1, vz));
+          run(1.2);
+          out[what] = [game.store.walls.filter((w) => w.broken).length - walls, game.store.furn.filter((f) => f.broken || f.loose).length - shelves];
+          game.cast.clear();
+        }
+        d.repairAll();
+        return { ...out, left: game.store.walls.filter((w) => w.broken).length + game.store.furn.filter((f) => f.broken || f.loose).length, bad: sane() };
+      });
+      assert(r.glass[0] > 0, 'window broke');
+      assert(r.wall[0] > 0, 'wall broke');
+      assert(r.shelf[1] > 0, 'shelf went over');
+      assert.equal(r.left, 0, 'repair put everything back');
+      assert.equal(r.bad, '');
+    },
+  },
+  {
+    name: 'monsters: every kind can hurt you and be beaten',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const res = {};
+        for (const id of ['ghoul', 'ghost', 'trench', 'gremlin', 'long', 'copycat', 'boss']) {
+          sandbox();
+          const m = game.cast.monster(id, { x: 0, z: -3 });
+          // Look away: copycats only move when nobody is watching.
+          stand(0, 2.72, id === 'copycat' ? Math.PI : 0);
+          const hit = run(40, () => game.player.health < 100);
+          game.player.health = 1e6;
+          let n = 0;
+          for (; n < 120 && m.alive && !m.out; n++) {
+            punch(m, n % 2, 4);
+            run(0.35);
+          }
+          res[id] = { hit, n, beaten: m.out || !m.alive, bad: sane() };
+        }
+        return res;
+      });
+      for (const [id, m] of Object.entries(r)) {
+        assert(m.hit >= 0, `${id} never landed a hit`);
+        assert(m.beaten, `${id} would not go down`);
+        assert.equal(m.bad, '', id);
+      }
+      return Object.entries(r).map(([k, m]) => `${k}:${m.n}`).join(' ');
+    },
+  },
+  ...[0, 1, 2, 3, 4, 5, 6].map((n) => ({
+    name: `story night ${n + 1} plays through`,
+    run: async (page) => {
+      const r = await page.evaluate((n) => {
+        const d = game.director;
+        d.save.night = 6;
+        d.startNight(n);
+        const said = [];
+        const an = game.ui.announce.bind(game.ui);
+        game.ui.announce = (a, b, ...x) => (said.push(a), an(a, b, ...x));
+        let last = 0;
+        const t = run(900, (t) => {
+          game.player.health = 100;
+          const c = d.current;
+          if (d.state === 'call') {
+            const ph = game.items.all.find((i) => i.def.id === 'phone');
+            if (t > 3 && !ph.held) game.player.hands[0].holdItem(ph, true);
+          } else if (game.player.hands[0].grip) game.player.hands[0].let();
+          if (c && !c.v.disguise && c.phase === 'wait' && c.asked === 2 && c.t > 4) {
+            // Serve the right food, cooked. The kitchen has its own test.
+            for (const f of c.order.food) {
+              const R = { burger: ['bun', 'patty', 'bun'], cheeseburger: ['bun', 'patty', 'cheese', 'bun'], works: ['bun', 'patty', 'cheese', 'lettuce', 'tomato', 'bun'], hotdog: ['hbun', 'sausage'], dogsauce: ['hbun', 'sausage'], fries: ['fries'] }[f];
+              if (!R) {
+                const cup = item('cup', -0.85, 1.0, 1.6);
+                cup.fill = f;
+                cup.level = 1;
+              } else R.slice(1).reduce((y, id) => (item(id, -1.1, y, 1.63).cook = 1.1, run(0.4), y + 0.03), (item(R[0], -1.1, 1.0, 1.63), run(0.4), 1.1));
+            }
+            run(0.2);
+            d.bell();
+          }
+          if (t - last > 0.5) {
+            last = t;
+            for (const m of game.cast.monsters) punch(m, 0, 4.5);
+          }
+          return d.state === 'summary';
+        });
+        return { t, state: d.state, stats: d.stats, grade: d.save.grades[n], said, board: d.board.open, bad: sane(), beats: [d.beat, d.plan.beats.length] };
+      }, n);
+      assert(r.t > 0, `stuck in ${r.state} at beat ${r.beats}: ${JSON.stringify(r.stats)}`);
+      assert(r.said.includes('1:00 AM'));
+      assert(r.board, 'receipt is up');
+      assert(r.grade, 'graded');
+      assert.equal(r.bad, '');
+      return `${(r.t / 60).toFixed(1)} min, grade ${r.grade}, served ${r.stats.served}, walkouts ${r.stats.walkouts}, monsters ${r.stats.monstersOut}`;
+    },
+  })),
+  {
+    name: 'sandbox soak: ten minutes left alone',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = game.director;
+        d.startSandbox();
+        const seen = new Set();
+        let peak = 0;
+        run(600, () => {
+          for (const c of game.cast.active) seen.add(c.name);
+          peak = Math.max(peak, game.physics.world.bodies.len());
+          return false;
+        });
+        return { seen: [...seen], peak, bad: sane(), items: game.items.all.length, active: game.cast.active.length };
+      });
+      assert(r.seen.length >= 8, `only met ${r.seen}`);
+      assert(r.peak < 700, `${r.peak} bodies`);
+      assert.equal(r.bad, '');
+      return `${r.seen.length} characters, peak ${r.peak} bodies`;
+    },
+  },
+  {
+    name: 'xr: menu, phone, punch, throw, vault, pause on an emulated Quest 3',
+    xr: true,
+    run: async (page) => {
+      await page.click('#vr');
+      await page.waitForFunction(() => window.game.renderer.xr.isPresenting && window.game.director.board.open, null, { timeout: 30000 });
+      const r = await page.evaluate(async () => {
+        const g = window.game;
+        const log = {};
+        const p = g.player;
+        const session = g.renderer.xr.getSession();
+        const frame = () => new Promise((ok) => session.requestAnimationFrame(ok));
+        const frames = async (n) => {
+          for (let i = 0; i < n; i++) await frame();
+        };
+        const until = async (f, max = 400) => {
+          for (let i = 0; i < max; i++) {
+            if (f()) return true;
+            await frame();
+          }
+          return false;
+        };
+        const pad = [device.controllers.left, device.controllers.right];
+        const button = (s, id, v) => pad[s].updateButtonValue(id, v);
+        // The emulator places the aim pose; the game reads the grip pose. Measure the difference once per call.
+        const offset = (s) => {
+          const w = p.input.hands[s].p;
+          return { x: pad[s].position.x - w.x, y: pad[s].position.y - w.y, z: pad[s].position.z - w.z };
+        };
+        const place = async (s, world) => {
+          const put = () => {
+            const o = offset(s);
+            const l = p.rig.worldToLocal(world.clone());
+            pad[s].position.set(l.x + o.x, l.y + o.y, l.z + o.z);
+          };
+          put();
+          await frames(2);
+        };
+        const V = (x, y, z) => new THREE.Vector3(x, y, z);
+        /** Move a hand in a straight line at `speed` metres per game second. */
+        const sweep = async (s, from, to, speed, stop) => {
+          await place(s, from);
+          await frames(6);
+          const len = from.distanceTo(to);
+          const o = offset(s);
+          for (let d = 0; d < len; ) {
+            d = Math.min(len, d + speed * g.dt);
+            const l = p.rig.worldToLocal(from.clone().lerp(to, d / len));
+            pad[s].position.set(l.x + o.x, l.y + o.y, l.z + o.z);
+            await frame();
+            if (stop?.()) return true;
+          }
+          return !!stop?.();
+        };
+
+        device.position.set(0, 1.65, 0);
+        await frames(5);
+        log.tracked = p.input.hands.map((h) => h.tracked);
+
+        // Punch the big orange button to clock in.
+        g.director.title();
+        await frames(3);
+        const key = g.director.board.keys[0];
+        const kp = key.pos.clone();
+        const toward = kp.clone().sub(p.head).setY(0).normalize();
+        await sweep(1, kp.clone().addScaledVector(toward, -0.25), kp.clone().addScaledVector(toward, 0.06), 2, () => g.director.state === 'call');
+        log.clockedIn = g.director.state;
+
+        // Pick up the phone.
+        const phone = g.items.all.find((i) => i.def.id === 'phone');
+        await place(0, phone.pos);
+        await frames(4);
+        button(0, 'squeeze', 1);
+        await frames(4);
+        log.phone = phone.held === p.hands[0];
+        await until(() => g.director.callLine >= 0, 60);
+        button(0, 'squeeze', 0);
+        log.opened = await until(() => g.director.state === 'shift', 60);
+
+        // Somebody to hit.
+        g.director.gap = 1e9;
+        const b = g.director.visit(PEOPLE_BY_ID.chad, 0, []);
+        const c = b.c;
+        c.pos.set(0, 0, 0.88);
+        c.morph(c.rig.look, {});
+        await frames(20);
+        const hp = c.hp;
+        const head = c.rig.pos[1].clone();
+        const at = p.head.clone().lerp(head, 0.3).setY(head.y);
+        button(1, 'squeeze', 1);
+        button(1, 'trigger', 1);
+        log.punched = await sweep(1, at, head.clone().addScaledVector(head.clone().sub(at).normalize(), 0.15), 5, () => c.hp < hp);
+        button(1, 'squeeze', 0);
+        button(1, 'trigger', 0);
+        await frames(30);
+
+        // Pick them up and throw them at the door.
+        const chest = c.rig.pos[0].clone();
+        await place(1, chest);
+        await frames(3);
+        const chest2 = c.rig.pos[0].clone();
+        await place(1, chest2);
+        button(1, 'squeeze', 1);
+        await frames(3);
+        log.grabbed = p.hands[1].grip?.t;
+        await sweep(1, p.hands[1].target.clone(), V(chest2.x, chest2.y + 0.4, chest2.z - 0.6), 4);
+        button(1, 'squeeze', 0);
+        await until(() => c.thrownAt > 0, 10);
+        log.thrown = c.thrownAt > 0;
+        await frames(40);
+        log.flew = +(chest2.z - c.rig.pos[0].z).toFixed(2);
+        g.cast.clear();
+
+        // Grab the counter and pull it towards us.
+        const edge = V(0.1, 0.93, 1.85);
+        await place(1, edge);
+        await frames(3);
+        button(1, 'squeeze', 1);
+        await frames(3);
+        log.climb = p.hands[1].grip?.t;
+        await sweep(1, p.hands[1].target.clone(), V(0.1, 0.55, 2.4), 1.6, () => p.vaulting);
+        await until(() => !p.vaulting, 200);
+        button(1, 'squeeze', 0);
+        await frames(20);
+        log.over = +p.pos.z.toFixed(2);
+        log.height = +p.rig.position.y.toFixed(2);
+
+        // Walk and turn.
+        const z = p.pos.z;
+        pad[0].updateAxes('thumbstick', 0, -1);
+        await frames(25);
+        pad[0].updateAxes('thumbstick', 0, 0);
+        log.walked = +(z - p.pos.z).toFixed(2);
+        const yaw = p.rig.rotation.y;
+        pad[1].updateAxes('thumbstick', 1, 0);
+        await frames(20);
+        pad[1].updateAxes('thumbstick', 0, 0);
+        await frames(3);
+        log.turned = +(p.rig.rotation.y - yaw).toFixed(3);
+
+        // Pause and resume.
+        button(0, 'y-button', 1);
+        await frames(3);
+        button(0, 'y-button', 0);
+        const t = g.director.timeScale();
+        await frames(3);
+        log.paused = t;
+        const back = g.director.board.keys[0].pos.clone();
+        const fw = back.clone().sub(p.head).setY(0).normalize();
+        await sweep(1, back.clone().addScaledVector(fw, -0.25), back.clone().addScaledVector(fw, 0.06), 2, () => g.director.timeScale() === 1);
+        log.resumed = g.director.timeScale();
+        return log;
+      });
+      await shot(page, 'xr');
+      await page.evaluate(() => window.game.renderer.xr.getSession().end());
+      await page.waitForFunction(() => !document.getElementById('landing').hidden);
+      assert.deepEqual(r.tracked, [true, true]);
+      assert.equal(r.clockedIn, 'call');
+      assert(r.phone, 'phone in hand');
+      assert(r.opened, 'hanging up opens the shop');
+      assert(r.punched, 'controller swing hurt them');
+      assert.equal(r.grabbed, 'char');
+      assert(r.thrown && r.flew > 0.8, `thrown ${r.flew} m`);
+      assert.equal(r.climb, 'climb');
+      assert(r.over < 1.3, `vaulted to z ${r.over}`);
+      assert.equal(r.height, 0, 'feet back on the floor');
+      assert(r.walked > 0.3, `walked ${r.walked}`);
+      assert(Math.abs(Math.abs(r.turned) - Math.PI / 4) < 0.01, `turned ${r.turned}`);
+      assert.equal(r.paused, 0);
+      assert.equal(r.resumed, 1);
+      return JSON.stringify(r);
+    },
+  },
+];

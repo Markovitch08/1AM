@@ -41,3 +41,5 @@ dd { color: #dcd9c8; }
 #health i { display: block; height: 100%; background: var(--orange); }
 @media (max-width: 640px) { #landing { background: rgb(11 18 22 / .82); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.credit { font-size: .92rem; color: #a9b8b6; }
+.credit a { color: inherit; }

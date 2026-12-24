@@ -567,7 +567,7 @@ export class Player {
 
   /** Distance from a point to the player's body, treated as a head ball on a torso column. */
   bodyDist(p: V3) {
-    const y = clamp(p.y, 0.9, this.head.y);
+    const y = clamp(p.y, 0.3, this.head.y);
     return Math.hypot(p.x - this.head.x, p.y - y, p.z - this.head.z);
   }
   dist(x: number, z: number) {

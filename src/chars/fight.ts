@@ -60,8 +60,10 @@ export class Fight {
     if (mine === theirs) {
       this.vaultT = 0;
       // Close in to just inside arm's reach, but do not stand inside the player.
-      const k = Math.max(0.55, c.reach * 0.62) / Math.max(d, 0.01);
-      if (d > c.reach * 0.8) c.goTo({ x: pl.pos.x + (c.pos.x - pl.pos.x) * k, z: pl.pos.z + (c.pos.z - pl.pos.z) * k });
+      // Small things have to get right in among the shins.
+      const gap = c.rig.dims.s < 0.7 ? 0.36 : Math.max(0.55, c.reach * 0.62);
+      const k = gap / Math.max(d, 0.01);
+      if (d > Math.max(gap + 0.06, c.reach * 0.8)) c.goTo({ x: pl.pos.x + (c.pos.x - pl.pos.x) * k, z: pl.pos.z + (c.pos.z - pl.pos.z) * k });
       else c.goTo(null);
       if (d > 2.4 && this.throwT <= 0 && chance(s.throws)) this.windUp();
       else if (this.throwT <= 0) this.throwT = rand(1.5, 3);
