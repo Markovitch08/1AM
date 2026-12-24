@@ -25,16 +25,17 @@ const DRAWER: V3 = { x: SPOT.register.x, y: TOP + 0.1, z: SPOT.register.z + 0.16
 const LEDGE: V3 = { x: 0, y: TOP, z: 1.9 };
 const NAMES: Record<string, string> = { bun: 'bun', hbun: 'long bun', patty: 'patty', sausage: 'sausage', cheese: 'cheese', lettuce: 'lettuce', tomato: 'tomato', cup: 'cup', potato: 'potato', fries: 'fries' };
 const done = (i: Item) => i.cook >= 0.8 && i.cook <= 1.5;
-/** How many times a job has to go right before the game stops explaining it unasked. */
-const LEARNED = 2;
-/** Seconds of being stuck before it explains anyway. */
-const NUDGE = 16;
+/** Seconds without getting anywhere before it offers a hint: the first time a job comes up, and once it has gone right. */
+const STUCK = 14;
+const STUCK_AGAIN = 30;
+/** How long a hint stays up before it leaves them to it. */
+const SHOWN = 6;
 
 const _d = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 
-/** Points at the next useful thing to do, until the player clearly knows. */
+/** Always knows the next useful thing to do, and mostly keeps it to itself. */
 export class Guide {
   readonly root = new THREE.Group();
   step: Step | null = null;
@@ -72,11 +73,11 @@ export class Guide {
     g.scene.add(this.root);
   }
 
-  /** Something went right: count it towards not needing to be told. */
+  /** Something went right: they need telling even less. */
   learned(skill: string) {
     const k = g.director.save.known;
-    if ((k[skill] ?? 0) >= LEARNED) return;
-    k[skill] = (k[skill] ?? 0) + 1;
+    if (k[skill]) return;
+    k[skill] = 1;
     store(g.director.save);
   }
 
@@ -90,11 +91,25 @@ export class Guide {
     const key = s ? s.text : '';
     this.stale = key === this.lastKey ? this.stale + dt : 0;
     this.lastKey = key;
-    const known = s && g.player.settings.guide !== 'always' && !s.urgent && (g.director.save.known[s.skill] ?? 0) >= LEARNED;
-    const show = !!s && !g.director.board.open && g.player.down <= 0 && (!known || this.stale > NUDGE);
+    const wait = g.director.save.known[s?.skill ?? ''] ? STUCK_AGAIN : STUCK;
+    const stuck = this.stale % (wait + SHOWN) > wait;
+    const show = !!s && !g.director.board.open && g.player.down <= 0 && (g.player.settings.guide === 'always' || (s.skill === 'fight' ? !!s.urgent : s.urgent || stuck));
+    // What is creeping up on them needs an arrow, not a sentence.
+    this.panel.mesh.visible = (s?.skill !== 'fight' || g.player.settings.guide === 'always') && !g.ui.captioned;
     this.root.visible = show;
     if (show) this.place(s);
   }
+
+  /** The space it takes up in the player's view, arrow included, so speech can keep clear of it. */
+  box() {
+    if (!this.root.visible || !this.panel.mesh.visible) return null;
+    this.root.updateMatrixWorld();
+    const k = this.root.scale.x;
+    const b = g.ui.boxOf(this.panel.mesh.getWorldPosition(_p), this.wide * k, 0.24 * k);
+    b.y -= b.h * 0.3;
+    return b;
+  }
+  private wide = 0.6;
 
   private place(s: Step) {
     const { head, forward } = g.player;
@@ -107,6 +122,7 @@ export class Guide {
         do c.font = `${size}px Bungee`;
         while (c.measureText(s.text).width > w - 60 && (size -= 3) > 22);
         const tw = c.measureText(s.text).width + 44;
+        this.wide = tw / 1000;
         c.fillStyle = 'rgb(16 21 26 / .88)';
         c.beginPath();
         c.roundRect((w - tw) / 2, h / 2 - size * 0.72, tw, size * 1.44, 16);
@@ -151,7 +167,7 @@ export class Guide {
     const d = g.director;
     if (d.state === 'call') {
       const ph = g.items.all.find((i) => i.def.id === 'phone');
-      if (d.ringing) return ph ? { text: 'PICK UP THE PHONE', at: ph.pos, skill: 'phone', urgent: true } : null;
+      if (d.ringing) return ph ? { text: 'PICK UP THE PHONE', at: ph.pos, skill: 'phone', urgent: !d.save.known.phone && d.callT > 4 } : null;
       return d.heardBefore ? { text: 'HIT THE BELL TO SKIP', at: g.stations.bellAt, skill: 'skip' } : null;
     }
     if (d.state !== 'shift' && d.state !== 'sandbox') return null;
@@ -183,8 +199,8 @@ export class Guide {
       const [text, skill] = c.phased ? ['WAIT UNTIL IT GLOWS', 'ghost'] : id === 'copycat' && c.frozen ? ['IT FREEZES WHILE YOU WATCH', 'copycat'] : ['HIT IT', 'fight'];
       _p.copy(c.rig.pos[1]).sub(g.player.head).normalize();
       // Something hostile outside your view is always worth a warning.
-      const unseen = _p.dot(g.player.forward) < 0.7;
-      best = { text: unseen ? 'BEHIND YOU' : text, at: { x: c.rig.pos[1].x, y: c.rig.pos[1].y + 0.12, z: c.rig.pos[1].z }, skill, urgent: unseen };
+      const unseen = dist < 2.6 && _p.dot(g.player.forward) < 0.6;
+      best = { text: unseen ? 'BEHIND YOU' : text, at: { x: c.rig.pos[1].x, y: c.rig.pos[1].y + 0.12, z: c.rig.pos[1].z }, skill: unseen ? 'fight' : skill, urgent: unseen };
     }
     return best;
   }

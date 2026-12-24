@@ -21,7 +21,12 @@ export interface FightStyle {
   psychic?: boolean;
   taunts: () => string;
   onStrike?: () => void;
+  /** 0 to 1: how much it knows about fighting. Strings of blows, footwork, covering up, going round your guard. */
+  skill?: number;
 }
+/** What follows what. Every string starts slowly enough to see coming. */
+const STRINGS: Act[][] = [['jab', 'hook'], ['jab', 'gut'], ['hook', 'backhand'], ['gut', 'hook'], ['jab', 'hook', 'slam'], ['hook', 'backhand', 'gut']];
+const FOLLOW = 0.72;
 
 const _v = new THREE.Vector3();
 
@@ -35,6 +40,13 @@ export class Fight {
   private static nextTurn = 0;
   private faking = false;
   private faked = false;
+  /** The rest of the string it is part way through. */
+  private string: Act[] = [];
+  private follow = false;
+  private coverT = 0;
+  private counter = false;
+  private side = chance(0.5) ? 1 : -1;
+  private sideT = rand(1, 2);
   age = 0;
   constructor(readonly c: Character, readonly s: FightStyle) {}
 
@@ -77,17 +89,38 @@ export class Fight {
       return;
     }
     this.striking();
+    const skill = s.skill ?? 0;
+    if (skill > 0) this.defend(dt, skill);
 
     const d = pl.dist(c.pos.x, c.pos.z);
     const mine = c.inPit;
     const theirs = pl.inPit;
     // Small fry nip whenever they like. The swing behind a fake does not wait either.
     const turn = s.dmg < 6 || this.faked || g.time >= Fight.nextTurn;
+    // The rest of a string comes straight after, as long as the last one was not stopped and they are still there.
+    if (this.string.length && c.actK > 0.74 && STRIKE[c.acting]) {
+      if (d < c.reach + 0.35 && !pl.vaulting) {
+        c.play(this.string.shift()!, 1.2);
+        this.follow = true;
+        Fight.nextTurn = Math.max(Fight.nextTurn, g.time + g.director.tune.turns);
+        this.cd = Math.max(this.cd, s.cooldown);
+      } else this.string = [];
+    }
+    if (skill > 0 && this.cd <= 0 && turn && !c.busy && !pl.vaulting && mine === theirs && d > c.reach + 0.2 && d < 2.1 && c.rig.dims.s > 0.7 && chance(dt * 1.6 * skill)) {
+      c.play('lunge');
+      this.follow = false;
+      Fight.nextTurn = g.time + g.director.tune.turns;
+      this.cd = s.cooldown * rand(1.1, 1.6);
+    }
     if (d < c.reach + 0.12 && this.cd <= 0 && turn && !c.busy && !pl.vaulting) {
-      c.play(pick(s.moves));
+      this.string = skill > 0 && chance(0.25 + skill * 0.6) ? this.plan(skill) : [];
+      this.follow = false;
+      c.play(this.string.shift() ?? (skill > 0 && this.high() && chance(skill) ? 'gut' : pick(s.moves)), this.counter ? 1.25 : 1);
+      this.counter = false;
       if (s.dmg >= 6) Fight.nextTurn = g.time + g.director.tune.turns;
       this.cd = s.cooldown * rand(0.85, 1.4);
       this.faking = !this.faked && chance(s.feint ?? 0);
+      if (this.faking) this.string = [];
       this.faked = this.faking;
     }
     if (this.faking && c.actK > 0.4) {
@@ -104,6 +137,20 @@ export class Fight {
       const own = Math.atan2(c.pos.x - pl.pos.x, c.pos.z - pl.pos.z);
       const off = wrapPi(this.angle(own) - own);
       const a = own + clamp(off, -0.6, 0.6);
+      if (skill > 0 && (this.cd > 0.35 || !turn) && d < 2.4 && !c.busy) {
+        // Between swings: back out of range and circle, looking for the way in.
+        this.sideT -= dt;
+        if (this.sideT <= 0) {
+          this.sideT = rand(1.2, 2.6);
+          this.side *= -1;
+        }
+        c.strafe = true;
+        const out = c.reach + 0.1 + skill * 0.25;
+        const b = a + this.side * 0.45;
+        c.goTo({ x: pl.pos.x + Math.sin(b) * out, z: pl.pos.z + Math.cos(b) * out });
+        return;
+      }
+      c.strafe = skill > 0 && d < 1.8;
       if (d > Math.max(gap + 0.06, c.reach * 0.8) || Math.abs(off) > 0.35) c.goTo({ x: pl.pos.x + Math.sin(a) * gap, z: pl.pos.z + Math.cos(a) * gap });
       else c.goTo(null);
       if (d > 2.4 && this.throwT <= 0 && chance(s.throws)) this.windUp();
@@ -130,9 +177,10 @@ export class Fight {
 
   private striking() {
     const { c, s } = this;
+    const dmg = s.dmg * (this.follow ? FOLLOW : 1);
     const win = STRIKE[c.acting];
     if (!win || c.actK < win[0] || c.actK > win[1]) return;
-    const parts = c.acting === 'jab' ? [P.LAR] : c.acting === 'hook' ? [P.LAL] : [P.LAL, P.LAR];
+    const parts = c.acting === 'jab' || c.acting === 'gut' ? [P.LAR] : c.acting === 'hook' || c.acting === 'backhand' ? [P.LAL] : [P.LAL, P.LAR];
     for (const p of parts) {
       _v.set(0, -c.rig.dims.la * 0.5, 0).applyMatrix4(c.rig.bones[p].matrixWorld);
       // Raised fists stop a punch.
@@ -145,11 +193,13 @@ export class Fight {
           g.fx.emit('spark', _v, 8, 0xffffff, 3);
           h.pulse(0.7, 60);
           this.cd += 0.5;
+          // Stopping one stops the lot.
+          this.string = [];
           return;
         }
       }
       if (g.player.bodyDist(_v) < 0.27 && c.strikeOnce()) {
-        g.player.hurt(s.dmg * rand(0.85, 1.15), c.pos);
+        g.player.hurt(dmg * rand(0.85, 1.15), c.pos);
         s.onStrike?.();
         return;
       }
@@ -192,8 +242,48 @@ export class Fight {
     it.notTheirFault = true;
     g.sfx.whoosh(from, 1);
   }
+  /** The player has their hands up in front of their face. */
+  private high() {
+    const { head, hands } = g.player;
+    return hands.some((h) => h.pos.y > head.y - 0.38 && Math.hypot(h.pos.x - head.x, h.pos.z - head.z) < 0.6);
+  }
+  /** Pick a string that starts wherever the guard is not. */
+  private plan(skill: number): Act[] {
+    const low = this.high();
+    const fit = STRINGS.filter((x) => (x.length < 3 || skill > 0.6) && (x[0] === 'gut') === low);
+    return [...pick(low && chance(0.35) ? STRINGS.slice(0, 4) : fit)];
+  }
+
+  /** Watch the player's fists, and do something about it. */
+  private defend(dt: number, skill: number) {
+    const { c } = this;
+    this.coverT -= dt;
+    // Mid-swing is the time to hit it.
+    if (this.coverT > 0 || c.busy) return;
+    const head = c.rig.pos[P.HEAD];
+    for (const h of g.player.hands) {
+      _v.copy(head).sub(h.pos);
+      const d = _v.length();
+      const closing = h.vel.dot(_v) / (d || 1);
+      if (closing < 1.8 || d > 1 || d / closing > 0.3) continue;
+      // One reaction per flurry: the second punch, or the one to the stomach, gets there.
+      this.coverT = rand(1.3, 2.4) - skill * 0.5;
+      if (!chance(0.2 + skill * 0.45)) return;
+      c.play(chance(0.6) ? 'guard' : 'sway');
+      return;
+    }
+  }
+  /** It caught one on the arms, and would like to give it back. */
+  blocked() {
+    if (!chance((this.s.skill ?? 0) * 0.7)) return;
+    this.counter = true;
+    this.cd = Math.min(this.cd, 0.1);
+  }
+
   /** Drop anything mid-throw when knocked down. */
   drop() {
+    this.string = [];
+    this.counter = false;
     const it = this.ammo;
     this.ammo = null;
     if (it && !it.gone && it.carrier) g.items.release(it, it.pos.clone());

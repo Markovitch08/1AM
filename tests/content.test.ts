@@ -1,3 +1,5 @@
+import { arrange, overlaps, type Box } from '../src/core/arrange';
+import { bakeLight, lightAt } from '../src/world/light';
 import { describe, expect, it } from 'vitest';
 import { DISGUISES, MONSTERS } from '../src/game/monsters';
 import { LAST, tuning } from '../src/game/difficulty';
@@ -32,23 +34,53 @@ describe('difficulty', () => {
   const nights = Array.from({ length: LAST + 1 }, (_, n) => n);
   it('covers every night', () => expect(NIGHTS).toHaveLength(LAST + 1));
   it('leaves the first normal night alone', () => {
-    expect(tuning(0, false)).toMatchObject({ walkIns: 0, sly: 0, vault: 1, cooldown: 1, feint: 0, pack: 0, extra: 0, robbed: 0, dmg: 1 });
+    expect(tuning(0, false)).toMatchObject({ walkIns: 0, sly: 0, vault: 1, cooldown: 1, feint: 0, brawl: 0, pack: 0, extra: 0, robbed: 0, dmg: 1 });
   });
   it.each([false, true])('never gets easier from one night to the next (hard: %s)', (hard) => {
     for (const n of nights.slice(1)) {
       const [a, b] = [tuning(n - 1, hard), tuning(n, hard)];
-      for (const k of ['walkIns', 'sly', 'feint', 'pack', 'extra', 'robbed', 'dmg'] as const) expect(b[k], k).toBeGreaterThanOrEqual(a[k]);
+      for (const k of ['walkIns', 'sly', 'feint', 'brawl', 'pack', 'extra', 'robbed', 'dmg'] as const) expect(b[k], k).toBeGreaterThanOrEqual(a[k]);
       for (const k of ['patience', 'vault', 'cooldown', 'heal', 'downs'] as const) expect(b[k], k).toBeLessThanOrEqual(a[k]);
     }
   });
   it.each(nights)('hard is harder in every way on night index %i', (n) => {
     const [a, b] = [tuning(n, false), tuning(n, true)];
-    for (const k of ['walkIns', 'sly', 'feint', 'pack', 'extra', 'robbed', 'dmg', 'healDelay'] as const) expect(b[k], k).toBeGreaterThan(a[k]);
+    for (const k of ['walkIns', 'sly', 'feint', 'brawl', 'pack', 'extra', 'robbed', 'dmg', 'healDelay'] as const) expect(b[k], k).toBeGreaterThan(a[k]);
     for (const k of ['patience', 'vault', 'cooldown', 'turns', 'heal', 'downs'] as const) expect(b[k], k).toBeLessThan(a[k]);
     expect(b.rush[1]).toBeLessThan(a.rush[1]);
   });
   it('stays in range for any sandbox heat', () => {
     for (const x of [-1, 0.4, 3.7, 99]) for (const v of Object.values(tuning(x, true)).flat()) expect(Number.isFinite(v)).toBe(true);
+  });
+});
+
+describe('labels', () => {
+  const view: Box = { a: 0, y: 0, w: 1, h: 1 };
+  const b = (a: number, y: number): Box => ({ a, y, w: 0.2, h: 0.1 });
+  it('stay put when there is room, and make room when there is not', () => {
+    expect(arrange(b(0, 0), [], view, null)).toEqual({ a: 0, y: 0 });
+    const taken = [b(0, 0)];
+    for (let i = 0; i < 8; i++) {
+      const at = arrange(b(0.05, 0.02), taken, view, null)!;
+      const box = { ...b(0, 0), ...at };
+      expect(taken.some((t) => overlaps(t, box))).toBe(false);
+      taken.push(box);
+    }
+    // Full up: better to wait than to cover somebody.
+    expect(arrange(b(0, 0), [{ a: 0, y: 0, w: 2, h: 2 }], view, null)).toBeNull();
+  });
+});
+
+describe('light', () => {
+  const grid = bakeLight();
+  it('pools under the lamps and fades into the corners', () => {
+    const under = lightAt(grid, 0, 1.2, 0.4)[0] + lightAt(grid, 3.2, 1.2, 0.4)[0];
+    expect(grid.every(Number.isFinite)).toBe(true);
+    expect(lightAt(grid, 3.2, 1.2, 0.4)[0]).toBeGreaterThan(lightAt(grid, 5.3, 0.3, 3.8)[0] * 2);
+    expect(under).toBeGreaterThan(0);
+    // Under the bottom shelf is darker than the aisle beside it, the cooler lights its own aisle, and outside is dark.
+    expect(lightAt(grid, -4.4, 1.2, -2.4)[1]).toBeGreaterThan(lightAt(grid, 4.4, 1.2, -2.4)[1] * 10);
+    expect(lightAt(grid, 0, 1, -8.9)).toEqual([0, 0, 0, 0]);
   });
 });
 

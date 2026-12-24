@@ -5,6 +5,7 @@ import { GROUPS, RAPIER, type Ent } from '../core/physics';
 import { asphaltTexture, ceilingTexture, floorTexture, matGlow, matProp, uvOf } from '../core/textures';
 import { Panel, wrap } from '../core/ui';
 import { clamp, damp, lerp, rand, type V3 } from '../core/util';
+import { glow, lit } from './light';
 import { COOLER, COUNTERS, DOOR, GONDOLAS, LAMPS, ROOM, TOP, type Rect } from './layout';
 
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -330,8 +331,6 @@ export class Store {
   private flickUntil = 0;
   private hemi!: THREE.HemisphereLight;
   private sun!: THREE.DirectionalLight;
-  private pit!: THREE.PointLight;
-  private neon!: THREE.PointLight;
   private tubes!: THREE.InstancedMesh;
   private neonMat!: THREE.MeshBasicMaterial;
   private coolerMat!: THREE.MeshBasicMaterial;
@@ -361,12 +360,12 @@ export class Store {
 
     const blocks: [number, number, number, number][] = [...Object.values(COUNTERS), ...GONDOLAS, COOLER].map((r) => [r.x, r.z, r.w, r.d]);
     blocks.push([0, R.z0, W, 0.2], [0, R.z1, W, 0.2], [R.x0, cz, 0.2, D], [R.x1, cz, 0.2, D]);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: floorTexture(R.x0, R.z0, W, D, LAMPS, blocks) }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(-Math.PI / 2), lit(new THREE.MeshLambertMaterial({ map: floorTexture(R.x0, R.z0, W, D, blocks) })));
     floor.position.set(cx, 0.002, cz);
     floor.receiveShadow = true;
     const ct = ceilingTexture();
     ct.repeat.set(W / 0.6, D / 0.6);
-    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ map: ct }));
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(Math.PI / 2), lit(new THREE.MeshLambertMaterial({ map: ct })));
     ceil.position.set(cx, R.h, cz);
     g.scene.add(floor, ceil);
 
@@ -469,7 +468,7 @@ export class Store {
   private outside() {
     const at2 = asphaltTexture();
     at2.repeat.set(26, 26);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: at2, color: 0x9aa3b5 }));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), lit(new THREE.MeshLambertMaterial({ map: at2, color: 0x9aa3b5 })));
     ground.position.set(0, -0.012, -3);
     g.scene.add(ground);
 
@@ -621,11 +620,7 @@ export class Store {
       this.sun.shadow.bias = -0.0006;
       this.sun.shadow.intensity = 0.62;
     }
-    this.pit = new THREE.PointLight(0xffd9a0, 5, 5, 1.6);
-    this.pit.position.set(0, 2.6, 2.4);
-    this.neon = new THREE.PointLight(0xff3b5c, 6, 6, 1.6);
-    this.neon.position.set(0, 2.2, -5.9);
-    g.scene.add(this.hemi, this.sun, this.sun.target, this.pit, this.neon);
+    g.scene.add(this.hemi, this.sun, this.sun.target);
     g.scene.fog = new THREE.Fog(0x070b12, 7.5, 20);
     g.scene.background = new THREE.Color(0x070b12);
   }
@@ -781,13 +776,16 @@ export class Store {
     }
     const w = this.creepNow;
     const d = this.dawn;
-    this.hemi.intensity = lerp(0.2, 1.5 - w * 0.75, k) + d * 0.7;
+    // A little light from nowhere so nothing is ever pure black. The baked lamps do the rest.
+    this.hemi.intensity = lerp(0.16, 0.42 - w * 0.16, k) + d * 1.1;
     this.hemi.color.copy(this.cA.setHex(0xcfe6e0)).lerp(this.cB.setHex(0x7fb4a0), w).lerp(this.cB.setHex(0xffc79a), d * 0.6);
-    this.sun.intensity = lerp(0.04, 1.7 - w * 0.85, k) + d * 0.5;
+    this.sun.intensity = lerp(0.03, 0.45 - w * 0.3, k) + d * 0.9;
     this.sun.color.copy(this.cA.setHex(0xfff2d8)).lerp(this.cB.setHex(0xa8e0b8), w);
-    this.pit.intensity = lerp(0.7, 5, k);
-    this.pit.color.copy(this.cA.setHex(0xffd9a0)).lerp(this.cB.setHex(k < 0.4 ? 0xff2a1a : 0xc8e08a), Math.max(w, 1 - k));
-    this.neon.intensity = lerp(2, 6, k) + w * 5;
+    glow[0].setHex(0xfff0d2).lerp(this.cB.setHex(0x8fd89a), w * 0.85).multiplyScalar(lerp(0.02, 5 - w * 3.3, k));
+    glow[1].setHex(0x7fd4ff).multiplyScalar(lerp(0.9, 4.2 + w * 1.6, k));
+    glow[2].setHex(0xff2f4e).multiplyScalar(lerp(1.6, 2.2, k) + w * 2.5);
+    // The kitchen keeps an emergency light.
+    glow[3].setHex(0xffc27a).lerp(this.cB.setHex(k < 0.4 ? 0xff2a1a : 0xc8e08a), Math.max(w, 1 - k)).multiplyScalar(lerp(1.5, 3.4 - w, k));
     this.neonMat.color.setScalar(clamp(k * (Math.sin(g.time * 3.1) > 0.96 ? 0.3 : 1), 0.12, 1));
     this.coolerMat.color.setHex(0xbdf4ff).multiplyScalar(0.25 + k * 0.6);
     for (let i = 0; i < LAMPS.length; i++) {

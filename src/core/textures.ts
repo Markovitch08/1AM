@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lit } from '../world/light';
 import type { UvRect } from './build';
 
 /** All product labels, signs and wear live in one 1024px atlas so every prop shares one material. */
@@ -333,7 +334,7 @@ export function makeAtlas() {
   atlas.magFilter = THREE.NearestFilter;
   atlas.minFilter = THREE.LinearMipmapLinearFilter;
   atlas.anisotropy = 4;
-  matProp = new THREE.MeshLambertMaterial({ map: atlas, vertexColors: true });
+  matProp = lit(new THREE.MeshLambertMaterial({ map: atlas, vertexColors: true }));
   matGlow = new THREE.MeshBasicMaterial({ map: atlas, vertexColors: true, toneMapped: false });
 }
 
@@ -350,10 +351,9 @@ const canvasTex = (w: number, h: number, draw: Draw) => {
 };
 
 /**
- * Vinyl floor with the lighting painted in: pools under the tubes, dark along walls and under furniture.
- * Much cheaper than real shadows on a headset, and it suits the look.
+ * Vinyl floor with contact shadows painted in along walls and under furniture, finer than the baked light can manage.
  */
-export function floorTexture(x0: number, z0: number, w: number, d: number, lamps: [number, number][], blocks: [number, number, number, number][]) {
+export function floorTexture(x0: number, z0: number, w: number, d: number, blocks: [number, number, number, number][]) {
   const px = 64;
   return canvasTex(w * px, d * px, (c) => {
     const t = px / 2;
@@ -373,21 +373,10 @@ export function floorTexture(x0: number, z0: number, w: number, d: number, lamps
       c.fillRect((i * 97.3) % (w * px), (i * 61.7) % (d * px), 2 + (i % 9), 1 + (i % 3));
     }
     c.globalAlpha = 1;
-    fill(c, 'rgba(6,14,26,.36)', 0, 0, w * px, d * px);
-    c.globalCompositeOperation = 'soft-light';
-    for (const [lx, lz] of lamps) {
-      const gx = (lx - x0) * px;
-      const gy = (lz - z0) * px;
-      const gr = c.createRadialGradient(gx, gy, 0, gx, gy, 2.4 * px);
-      gr.addColorStop(0, 'rgba(255,255,240,.95)');
-      gr.addColorStop(1, 'rgba(255,255,240,0)');
-      c.fillStyle = gr;
-      c.fillRect(0, 0, w * px, d * px);
-    }
     c.globalCompositeOperation = 'multiply';
     c.filter = 'blur(9px)';
     for (const [bx, bz, bw, bd] of blocks) {
-      c.fillStyle = 'rgba(0,8,16,.75)';
+      c.fillStyle = 'rgba(0,8,16,.6)';
       c.fillRect((bx - bw / 2 - x0) * px - 5, (bz - bd / 2 - z0) * px - 5, bw * px + 10, bd * px + 10);
     }
     c.filter = 'none';

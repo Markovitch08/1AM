@@ -3,6 +3,7 @@ import '@fontsource/vt323/400.css';
 import '@fontsource/barlow-condensed/600.css';
 import './style.css';
 import * as THREE from 'three';
+import { initLight } from './world/light';
 import { Sfx } from './core/audio';
 import { g } from './core/ctx';
 import { Fx } from './core/fx';
@@ -62,6 +63,7 @@ async function boot() {
   g.physics = new Physics();
   g.physics.onContact = onContact;
   g.nav = new Nav();
+  initLight();
   makeAtlas();
   g.fx = new Fx();
   g.cast = new Cast();
@@ -225,8 +227,8 @@ function step(real: number, xr?: XRFrame) {
   g.director.update(dt, real);
   g.fx.update(dt);
   g.fx.flushShadows();
-  g.ui.update(g.cast.headOf);
   g.director.guide.update(dt);
+  g.ui.update(g.cast.headOf);
   g.sfx.listen(g.camera);
   if (!hud.hidden) {
     if (hint.textContent !== p.hint) hint.textContent = p.hint;

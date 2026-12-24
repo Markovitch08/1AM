@@ -12,9 +12,9 @@ Built for Quest 3 and 3S in the headset's own browser. It also runs on a compute
 
 **Story** is seven nights. Your manager phones, customers arrive, the clock stops, and somebody in the queue is not a customer. Each night adds something: hot food, ghosts, the security monitor, blackouts, copycats, and the Regional Manager.
 
-A yellow marker points at the next thing to do, and slides to the edge of view when that is off to one side. It stops explaining a job once you have done it right twice, unless you get stuck. Set Options > Guide to `always` or `off` to change that. Ring the bell, or put the phone back, to cut the nightly call short.
+The game mostly leaves you to work it out. If you get stuck on the same step for a while, a yellow marker shows up for a few seconds. An arrow at the edge of view means something is right behind you. Set Options > Guide to `always` for every step or `off` for none. The pause board has a reminder of what is new tonight. Ring the bell, or put the phone back, to cut the nightly call short.
 
-From the second night customers keep arriving while you fight. From the fourth, some impostors look and talk like anyone else.
+From the second night customers keep arriving while you fight, and ghouls start to box: they string blows together, circle, go low when your hands are high, and cover their faces. Hit them in the stomach, or hit them mid-swing. From the fourth, some impostors look and talk like anyone else.
 
 **Hard** is a button on the title board, with its own grades. People wait less and want more, nearly every impostor is convincing, raids are bigger, enemies fake more punches, you heal slowly, and two knockouts end the shift.
 

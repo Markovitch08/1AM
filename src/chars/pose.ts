@@ -16,10 +16,10 @@ export interface Pose {
   legR: [number, number];
 }
 export type Stance = 'normal' | 'old' | 'angry' | 'fight' | 'creep' | 'long' | 'float' | 'small' | 'frozen' | 'carry';
-export type Act = 'none' | 'jab' | 'hook' | 'slam' | 'throw' | 'point' | 'reach' | 'shrug' | 'fist' | 'twitch' | 'vault' | 'headspin' | 'wave';
-export const ACT_TIME: Record<Act, number> = { none: 0, jab: 0.95, hook: 1.1, slam: 1.35, throw: 0.95, point: 1.2, reach: 0.9, shrug: 1.1, fist: 1.6, twitch: 0.5, vault: 0.8, headspin: 2.8, wave: 1.4 };
+export type Act = 'none' | 'jab' | 'hook' | 'slam' | 'throw' | 'point' | 'reach' | 'shrug' | 'fist' | 'twitch' | 'vault' | 'headspin' | 'wave' | 'gut' | 'backhand' | 'lunge' | 'guard' | 'sway';
+export const ACT_TIME: Record<Act, number> = { none: 0, jab: 0.95, hook: 1.1, slam: 1.35, throw: 0.95, point: 1.2, reach: 0.9, shrug: 1.1, fist: 1.6, twitch: 0.5, vault: 0.8, headspin: 2.8, wave: 1.4, gut: 1, backhand: 0.9, lunge: 1.25, guard: 0.62, sway: 0.6 };
 /** When, as a fraction of the action, a melee swing connects. */
-export const STRIKE: Partial<Record<Act, [number, number]>> = { jab: [0.5, 0.68], hook: [0.5, 0.7], slam: [0.5, 0.72] };
+export const STRIKE: Partial<Record<Act, [number, number]>> = { jab: [0.5, 0.68], hook: [0.5, 0.7], slam: [0.5, 0.72], gut: [0.5, 0.7], backhand: [0.48, 0.7], lunge: [0.46, 0.7] };
 
 export const newPose = (): Pose => ({ lift: 0, shift: 0, lean: 0, twist: 0, roll: 0, nod: 0, look: 0, tilt: 0, armL: [0, 0, 0], armR: [0, 0, 0], legL: [0, 0], legR: [0, 0] });
 
@@ -170,6 +170,50 @@ export function animate(o: Pose, i: PoseIn): Pose {
       mix3(o.armL, lerp(2.9, 1.0, hit), 0.12, lerp(0.7, 0.15, hit), k);
       mix3(o.armR, lerp(2.9, 1.0, hit), 0.12, lerp(0.7, 0.15, hit), k);
       o.lean += (hit * 0.75 - up * 0.3 * (1 - hit)) * (1 - back);
+      break;
+    }
+    case 'gut': {
+      // Dips, then scoops up under the ribs.
+      const k = Math.min(up, 1 - back);
+      o.lean += lerp(0.25, 0.42, hit) * k;
+      o.lift -= 0.1 * k * (1 - hit * 0.5);
+      o.twist += (lerp(0, -0.7, up) * (1 - hit) + 0.6 * hit) * (1 - back);
+      mix3(o.armR, lerp(-0.7, 1.2, hit), lerp(0.35, 0.05, hit), lerp(0.7, 0.3, hit), k);
+      mix3(o.armL, 1.3, 0.15, 1.9, k);
+      break;
+    }
+    case 'backhand':
+      // The left arm coming back the way it went.
+      o.twist += (lerp(0, -0.9, up) * (1 - hit) + 0.7 * hit) * (1 - back);
+      mix3(o.armL, 1.55, lerp(-0.75, 0.35, hit), lerp(1.7, 0.12, hit), Math.min(up, 1 - back));
+      o.lean += hit * 0.15 * (1 - back);
+      break;
+    case 'lunge': {
+      // Coils right down, then leaves the ground with both hands out.
+      const k = Math.min(up, 1 - back);
+      o.lean += lerp(0.5, 0.45, hit) * k;
+      o.nod -= 0.35 * k;
+      o.lift += (-0.17 * (1 - hit) + 0.09 * Math.sin(clamp((a - 0.42) / 0.28, 0, 1) * Math.PI)) * k;
+      mix3(o.armL, lerp(-0.6, 1.55, hit), lerp(0.5, 0.08, hit), lerp(0.9, 0.1, hit), k);
+      mix3(o.armR, lerp(-0.6, 1.55, hit), lerp(0.5, 0.08, hit), lerp(0.9, 0.1, hit), k);
+      set2(o.legL, lerp(o.legL[0], lerp(0.9, 0.7, hit), k), lerp(o.legL[1], lerp(1.3, 0.4, hit), k));
+      set2(o.legR, lerp(o.legR[0], lerp(0.5, -0.6, hit), k), lerp(o.legR[1], lerp(1.2, 0.3, hit), k));
+      break;
+    }
+    case 'guard': {
+      const k = Math.min(smooth(0, 0.16, a), 1 - smooth(0.75, 1, a));
+      mix3(o.armL, 1.75, -0.12, 2.15, k);
+      mix3(o.armR, 1.75, -0.12, 2.15, k);
+      o.lean += 0.1 * k;
+      o.nod += 0.25 * k;
+      break;
+    }
+    case 'sway': {
+      const k = Math.sin(a * Math.PI);
+      const s = seed % 2 < 1 ? 1 : -1;
+      o.lean -= 0.42 * k;
+      o.roll += 0.42 * s * k;
+      o.tilt += 0.25 * s * k;
       break;
     }
     case 'throw':

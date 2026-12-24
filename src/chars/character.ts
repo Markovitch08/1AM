@@ -6,7 +6,7 @@ import type { Item } from '../world/items';
 import { inPit } from '../world/layout';
 import type { Pt } from '../world/nav';
 import { P, type Expr, type Look } from './look';
-import { ACT_TIME, animate, newPose, type Act, type Stance } from './pose';
+import { ACT_TIME, animate, newPose, STRIKE, type Act, type Stance } from './pose';
 import { Rig } from './rig';
 
 export type HitSource = 'fist' | 'item' | 'world' | 'blast' | 'heat' | 'char';
@@ -18,6 +18,8 @@ export interface Brain {
   hurt(dmg: number, src: HitSource, part: number): void;
   out(): void;
   grabbed(): void;
+  /** Took a punch on the arms instead of the face. */
+  blocked?(): void;
   sauced?(id: string): void;
   scanned?(): void;
   /** Out of health. Return true to refuse to go down as this character. */
@@ -73,6 +75,9 @@ export class Character {
   private speedNow = 0;
   private act: Act = 'none';
   private actT = 0;
+  private rate = 1;
+  /** Keep facing its target while it moves, instead of turning to walk. */
+  strafe = false;
   private downT = 0;
   private rise = 1;
   private stun = 0;
@@ -142,9 +147,11 @@ export class Character {
   near(p: Pt, d: number) {
     return Math.hypot(p.x - this.pos.x, p.z - this.pos.z) < d;
   }
-  play(a: Act) {
+  /** `rate` above 1 plays it faster: the follow-ups in a string of blows. */
+  play(a: Act, rate = 1) {
     if (!this.standing || this.hop) return;
     this.act = a;
+    this.rate = rate;
     this.actT = 0;
     this.struck = false;
   }
@@ -160,6 +167,7 @@ export class Character {
   }
   jump(to: Pt) {
     this.act = 'vault';
+    this.rate = 1;
     this.actT = 0;
     this.hop = { t: 0, from: { x: this.pos.x, z: this.pos.z }, to };
     this.goTo(null);
@@ -186,6 +194,7 @@ export class Character {
     this.body = 'up';
     this.rise = 1;
     this.stun = 0;
+    this.battered = 0;
     Object.assign(this, spec);
     if (spec.hp) this.maxHp = spec.hp;
   }
@@ -199,6 +208,12 @@ export class Character {
     const head = part === P.HEAD;
     if (head) dmg *= 1.45;
     const p = this.rig.pos[part];
+    // Arms up covers the head and nothing else, and a proper haymaker goes through it.
+    const blocked = this.act === 'guard' && src === 'fist' && part >= P.HEAD && part <= P.LAR && power < 0.95;
+    if (blocked) {
+      dmg *= 0.3;
+      power *= 0.35;
+    }
     const strong = clamp(power, 0.1, 1.6);
 
     // The struck part goes slack first and the slack spreads.
@@ -239,7 +254,8 @@ export class Character {
     const tough = this.maxHp * 0.42 + 6;
     if (this.stun > tough || src === 'blast' || (src === 'world' && dmg > 7)) this.knockDown(1.3 + rand(0.7));
     else if (this.act !== 'vault') this.act = strong > 0.45 ? 'none' : this.act;
-    this.brain.hurt(dmg, src, part);
+    if (blocked) this.brain.blocked?.();
+    else this.brain.hurt(dmg, src, part);
     return true;
   }
   goo = 0x7dff6a;
@@ -315,7 +331,7 @@ export class Character {
     this.stun = Math.max(0, this.stun - dt * 7);
     this.wobble = Math.max(0, this.wobble - dt * 0.45);
     if (this.act !== 'none') {
-      this.actT += dt;
+      this.actT += dt * this.rate;
       if (this.actT >= ACT_TIME[this.act]) this.act = 'none';
     }
 
@@ -367,7 +383,7 @@ export class Character {
     const wantPitch = watch ? clamp(-(lookAt.y - this.rig.pos[1].y) / Math.max(0.6, far), -0.6, 0.6) : 0;
     this.headYaw += (wantYaw - this.headYaw) * damp(6, dt);
     this.headPitch += (wantPitch - this.headPitch) * damp(6, dt);
-    if (!this.frozen && (this.speedNow < 0.3 || this.act !== 'none')) this.yaw += wrapPi(yawTo - this.yaw) * damp(7, dt);
+    if (!this.frozen && (this.speedNow < 0.3 || this.strafe || this.act !== 'none')) this.yaw += wrapPi(yawTo - this.yaw) * damp(7, dt);
 
     animate(this.pose, {
       t: this.frozen ? 0 : g.time,
@@ -423,7 +439,7 @@ export class Character {
     }
     this.pos.y = 0;
     let want = 0;
-    if (this.goal && !this.frozen && this.body === 'up' && !(this.act === 'jab' || this.act === 'hook' || this.act === 'slam')) {
+    if (this.goal && !this.frozen && this.body === 'up' && !STRIKE[this.act]) {
       this.repath -= dt;
       if (this.repath <= 0) {
         this.repath = rand(0.5, 0.8);
@@ -443,8 +459,20 @@ export class Character {
           this.walked += Math.hypot(s.x - this.pos.x, s.z - this.pos.z) / this.rig.dims.s / (this.rig.dims.th / 0.4 / this.rig.dims.s);
           this.pos.x = s.x;
           this.pos.z = s.z;
-          this.yaw += wrapPi(Math.atan2(dx, dz) - this.yaw) * damp(8, dt);
+          if (!this.strafe) this.yaw += wrapPi(Math.atan2(dx, dz) - this.yaw) * damp(8, dt);
         }
+      }
+    }
+    if (this.act === 'lunge' && this.body === 'up' && this.face && this.actK > 0.4 && this.actK < 0.6) {
+      // The leap itself. Stops short of landing on top of them.
+      const dx = this.face.x - this.pos.x;
+      const dz = this.face.z - this.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.62) {
+        const step = Math.min(d - 0.62, dt * 4.6);
+        const s = g.nav.slide(this.pos.x, this.pos.z, (dx / d) * step, (dz / d) * step, 0.1);
+        this.pos.x = s.x;
+        this.pos.z = s.z;
       }
     }
     this.speedNow += (want - this.speedNow) * damp(7, dt);
@@ -469,11 +497,16 @@ export class Character {
     if (this.blinkT < -0.13) this.blinkT = this.eyes ? rand(9, 16) : rand(1.5, 5);
     let e: Expr = this.expr;
     if (this.out) e = 'ko';
+    // Airborne, or being carried about by the shirt.
+    else if (this.body === 'down' && this.hurtT <= 0 && (this.flying || this.held > 0)) e = 'shock';
     else if (this.hurtT > 0 || this.body === 'down') e = 'hurt';
     else if (this.act === 'twitch' && this.eyes) e = 'wrong';
     else if (this.talking && Math.sin(g.time * 26) > 0) e = this.mood === 'angry' ? 'angry' : 'talk';
     else if (this.mood === 'angry' || this.stance === 'fight') e = 'angry';
-    this.rig.setFace(e, this.blinkT < 0);
+    // Bruises come up as they take a beating, and stay.
+    const left = this.hp / this.maxHp;
+    this.battered = Math.max(this.battered, left > 0.8 ? 0 : left > 0.55 ? 1 : left > 0.28 ? 2 : 3);
+    this.rig.setFace(e, this.blinkT < 0, this.battered);
   }
 
   /** Attach an item to a hand (right by default). */
@@ -485,6 +518,8 @@ export class Character {
     g.items.carry(it, hold);
     this.carrying.set(it, hold);
   }
+  /** How bad the face looks, 0 to 3. */
+  battered = 0;
   private carrying = new Map<Item, Item['carrier']>();
   /** Drop whatever is still in either hand. */
   private emptyHands() {

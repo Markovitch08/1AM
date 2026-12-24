@@ -15,6 +15,8 @@ export interface Tuning {
   turns: number;
   /** Odds that a swing is a fake with a real one behind it. */
   feint: number;
+  /** How well ghouls box, from 0 to 1. */
+  brawl: number;
   /** Extra members in every raid. */
   pack: number;
   /** Odds of a customer wanting one more thing than the script says. */
@@ -44,6 +46,7 @@ export function tuning(night: number, hard: boolean): Tuning {
     vault: row(n, [1, 1, 0.8, 0.65, 0.55, 0.45, 0.4]),
     cooldown: row(n, [1, 1, 1, 0.95, 0.9, 0.85, 0.85]),
     feint: row(n, [0, 0, 0.12, 0.18, 0.24, 0.3, 0.3]),
+    brawl: row(n, [0, 0.35, 0.5, 0.6, 0.7, 0.8, 0.9]),
     turns: 1.1,
     pack: 0,
     extra: 0,
@@ -62,6 +65,7 @@ export function tuning(night: number, hard: boolean): Tuning {
     vault: t.vault * 0.6,
     cooldown: t.cooldown * 0.8,
     feint: t.feint + 0.15,
+    brawl: Math.min(1, t.brawl + 0.3),
     turns: 0.85,
     pack: 1,
     extra: row(n, [0.15, 0.3, 0.4, 0.5, 0.5, 0.6, 0.6]),

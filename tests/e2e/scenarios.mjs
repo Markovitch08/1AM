@@ -622,7 +622,163 @@ export default [
     },
   },
   {
-    name: 'guide: warns about what is behind you, keeps quiet once you know, and can be turned off',
+    name: 'talking: speech bubbles never cover each other, the marker or a caption',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        sandbox();
+        run(5);
+        // The same crowd every time.
+        let seed = 5;
+        Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+        game.player.settings.guide = 'always';
+        game.player.hurt = () => {};
+        stand(0, 0.6, 0);
+        const line = ['MINE!', 'YOU HAVE THE RIGHT TO REMAIN DELICIOUS, AND ALSO TO SCREAM.', 'WE WERE A PERSON!', 'I was told there would be a coupon for this. There was not.'];
+        const crowd = ['ghoul', 'long', 'gremlin', 'ghoul'].map((id, i) => game.cast.monster(id, { x: -0.6 + i * 0.4, z: -1.4 - (i % 2) * 0.5 }));
+        // Shuffled about below, and not to be knocked out by landing on each other.
+        for (const c of crowd) (c.brain.think = () => {}), (c.hit = () => false);
+        /** Where a flat panel lands on screen. `tall` is how much of it is filled, from the bottom. */
+        const rect = (mesh, w, h, tall = 1, dy = 0) => {
+          mesh.updateWorldMatrix(true, false);
+          return [[-1, 0], [1, 0], [1, tall], [-1, tall]].map(([x, y]) => mesh.localToWorld(new THREE.Vector3((x * w) / 2, h * (y - 0.5) + dy, 0)).project(game.camera));
+        };
+        /** How deep two such shapes cut into each other: the least of it along any of their edges. */
+        const cut = (p, q) => {
+          if ([...p, ...q].some((v) => v.z > 1)) return 0;
+          let least = Infinity;
+          for (const s of [p, q])
+            for (let i = 0; i < 4; i++) {
+              const e = s[(i + 1) % 4].clone().sub(s[i]);
+              const n = [-e.y, e.x].map((v) => v / Math.hypot(e.x, e.y));
+              const span = (r) => r.map((v) => v.x * n[0] + v.y * n[1]);
+              const [a, b] = [span(p), span(q)];
+              least = Math.min(least, Math.min(Math.max(...a), Math.max(...b)) - Math.max(Math.min(...a), Math.min(...b)));
+            }
+          return least;
+        };
+        const clash = [];
+        let seen = 0;
+        let shown = 0;
+        let marker = 0;
+        for (let i = 0; i < 16; i++) {
+          // Everyone talks at once, from somewhere new, while the player looks about.
+          crowd.forEach((c, k) => {
+            c.pos.set(Math.sin(i * 1.7 + k * 1.9) * 0.9, 0, -1.6 + Math.cos(i * 2.3 + k) * 0.7);
+            c.say(line[(i + k) % 4], { secs: 3 });
+          });
+          if (i % 5 === 4) game.ui.announce('CAPTION', 'with something under it', 1.4);
+          run(1.2, (t) => {
+            game.player.input.yaw = Math.sin(i + t) * 0.35;
+            game.player.input.pitch = -0.15 + Math.sin(i * 1.3 + t) * 0.25;
+            if (t < 0.25) return false;
+            game.camera.updateMatrixWorld(true);
+            const R = game.ui.bubbles.filter((b) => b.panel.mesh.visible).map((b) => rect(b.panel.mesh, 0.98, 0.43, b.tall));
+            shown += R.length;
+            seen++;
+            const G = game.director.guide;
+            if (G.root.visible && G.panel.mesh.visible) marker++, R.push(rect(G.panel.mesh, G.wide, 0.1));
+            if (game.ui.banner.mesh.visible) R.push(rect(game.ui.banner.mesh, 1.4, 0.36));
+            for (let a = 0; a < R.length; a++)
+              for (let b = 0; b < a; b++) {
+                const k = cut(R[a], R[b]);
+                if (k > 0.015) clash.push(`${i}/${t.toFixed(2)} ${a}-${b} of ${R.length}: ${k.toFixed(3)}`);
+              }
+            return false;
+          });
+        }
+        return { seen, each: shown / seen, marker, clash: clash.length, first: clash.filter((_, i) => i % 80 === 0) };
+      });
+      assert(r.each > 2 && r.marker > 100, JSON.stringify(r));
+      assert.equal(r.clash, 0, `${r.clash} of ${r.seen} frames: ${r.first}`);
+      return `${r.each.toFixed(1)} bubbles up at a time over ${r.seen} frames`;
+    },
+  },
+  {
+    name: 'brawl: ghouls box, cover their faces and not their stomachs, and leave beginners alone',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const go = (brawl) => {
+          const d = sandbox();
+          stand(0, 0.2, 0);
+          let hurts = 0;
+          game.player.hurt = () => hurts++;
+          const acts = [];
+          const m = game.cast.monster('ghoul', { x: 0, z: -2 });
+          m.brain.fight.s.skill = brawl;
+          m.brain.fight.s.throws = 0;
+          const play = m.play.bind(m);
+          m.play = (a, k) => (acts.push(a), play(a, k));
+          d.box.heat = 0;
+          run(35);
+          delete game.player.hurt;
+          return { m, acts, hurts, fancy: acts.filter((a) => ['gut', 'backhand', 'lunge'].includes(a)).length };
+        };
+        const novice = go(0);
+        const pro = go(1);
+        // Punches on a raised guard, then under it, then one too big to stop.
+        const { m } = pro;
+        m.brain.think = () => {};
+        const land = (part, power) => {
+          m.hp = m.maxHp;
+          m.stun = 0;
+          run(1);
+          m.play('guard');
+          run(0.15);
+          const was = m.hp;
+          m.hit(part, 10, { x: 0, y: 0, z: -1 }, power, 'fist');
+          return was - m.hp;
+        };
+        const guard = [land(1, 0.7), land(0, 0.7), land(1, 1.2)];
+        // A fist on its way to the face gets a reaction, sooner or later.
+        const f = m.brain.fight;
+        let covers = 0;
+        for (let i = 0; i < 40; i++) {
+          m.act = 'none';
+          f.coverT = 0;
+          const h = game.player.hands[1];
+          h.pos.copy(m.rig.pos[1]).add(new THREE.Vector3(0, 0, 0.5));
+          h.vel.set(0, 0, -4);
+          f.defend(0.01, 1);
+          if (m.acting === 'guard' || m.acting === 'sway') covers++;
+        }
+        return { novice: [novice.fancy, novice.hurts], pro: [pro.fancy, pro.hurts], guard, covers };
+      });
+      assert.equal(r.novice[0], 0, 'no fancy moves on the first night');
+      assert(r.pro[0] >= 3 && r.pro[1] >= 5, `pro ${r.pro}`);
+      const [face, gut, big] = r.guard;
+      assert(face > 0 && face < gut * 0.6 && big > gut, `guard ${r.guard}`);
+      assert(r.covers > 12 && r.covers < 38, `covered ${r.covers} of 40`);
+      return JSON.stringify(r);
+    },
+  },
+  {
+    name: 'looks: faces bruise as they are hit, and stay bruised',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = sandbox();
+        const out = {};
+        const b = d.visit(PEOPLE_BY_ID.chad, 0, ['coffee']);
+        const face = (c) => [...c.rig.ctx.getImageData(0, 0, 48, 64).data].reduce((n, v, i) => (n * 31 + v * (i % 7)) >>> 0, 7);
+        for (const [k, c] of [['chad', b.c], ['ghoul', game.cast.monster('ghoul', { x: 1, z: -2 })]]) {
+          const sheets = [];
+          for (const left of [1, 0.7, 0.4, 0.1]) {
+            c.hp = c.maxHp * left;
+            c.rig.face = '';
+            run(1 / 72);
+            c.rig.setFace('calm', false, c.battered);
+            sheets.push(face(c));
+          }
+          c.hp = c.maxHp;
+          run(0.1);
+          out[k] = [new Set(sheets).size, c.battered];
+        }
+        return out;
+      });
+      assert.deepEqual(r, { chad: [4, 3], ghoul: [4, 3] });
+    },
+  },
+  {
+    name: 'guide: keeps quiet unless you are stuck, points at what is behind you, and can be turned off',
     run: async (page) => {
       const r = await page.evaluate(() => {
         const d = sandbox();
@@ -631,10 +787,12 @@ export default [
         const m = game.cast.monster('ghoul', { x: 0, z: -1.5 });
         stand(0, 0.2, 0);
         run(0.4);
-        out.front = G.step?.text;
+        out.front = G.root.visible;
+        m.pos.set(0, 0, -1);
         stand(0, 0.2, Math.PI);
         run(0.3);
-        out.back = [G.step?.text, G.root.visible];
+        // An arrow and no words.
+        out.back = [G.step?.text, G.root.visible, G.panel.mesh.visible];
         // The marker sits inside the view even though its target does not.
         const v = G.root.position.clone().sub(game.player.head).normalize();
         out.inView = v.dot(game.player.forward) > 0.85;
@@ -652,17 +810,24 @@ export default [
         d.save.known = {};
         serve();
         out.fresh = [G.step?.skill, G.root.visible];
-        d.save.known = { scan: 2, bell: 2 };
+        // Stuck: it speaks up for a moment, then leaves them to it.
+        const first = run(25, () => G.root.visible);
+        out.nudge = first > 8;
+        out.words = G.panel.mesh.visible;
+        out.leaves = run(12, () => !G.root.visible) > 3;
+        // Slower to speak once they have done it before.
+        d.save.known = { scan: 1, bell: 1 };
+        G.stale = 0;
+        out.later = run(40, () => G.root.visible) > first;
+        game.player.settings.guide = 'always';
         run(0.4);
-        out.known = G.root.visible;
-        // Stuck on it anyway: it speaks up.
-        out.nudge = run(25, () => G.root.visible) > 8;
+        out.always = G.root.visible;
         game.player.settings.guide = 'off';
         run(0.4);
         out.off = G.root.visible;
         return out;
       });
-      assert.deepEqual(r, { front: 'HIT IT', back: ['BEHIND YOU', true], inView: true, beaten: 1, fresh: ['scan', true], known: false, nudge: true, off: false });
+      assert.deepEqual(r, { front: false, back: ['BEHIND YOU', true, false], inView: true, beaten: 1, fresh: ['scan', false], nudge: true, words: true, leaves: true, later: true, always: true, off: false });
     },
   },
   ...['burger', 'cheeseburger', 'works', 'hotdog', 'dogsauce', 'fries', 'coffee', 'cola', 'slush'].map((recipe) => ({

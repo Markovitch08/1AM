@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lit } from '../world/light';
 import { g } from './ctx';
 import { GROUPS, L, RAPIER, type Ent } from './physics';
 import { clamp, rand, type V3 } from './util';
@@ -66,10 +67,10 @@ export class Fx {
     this.pMesh = inst(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ toneMapped: false }), PARTS);
     this.dMesh = inst(
       new THREE.CircleGeometry(1, 9),
-      new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.88, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false }),
+      lit(new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.88, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false })),
       DECALS,
     );
-    this.cMesh = inst(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), CHUNKS);
+    this.cMesh = inst(new THREE.BoxGeometry(1, 1, 1), lit(new THREE.MeshLambertMaterial()), CHUNKS);
     this.cMesh.castShadow = true;
     const cv = document.createElement('canvas');
     cv.width = cv.height = 64;

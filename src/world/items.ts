@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { g } from '../core/ctx';
 import { GROUPS, RAPIER, type Ent } from '../core/physics';
 import { matProp } from '../core/textures';
+import { lit } from './light';
 import { clamp, inBox, pick, rand, type Box3, type V3 } from '../core/util';
 import type { FoodPart } from '../game/orders';
 import { DEFS, halfH, PRODUCTS, reach, type ItemDef } from './itemdefs';
@@ -113,8 +114,8 @@ export class Items {
       this.meshes.set(d.id, mesh);
       this.slots.set(d.id, new Array(d.max).fill(null));
     }
-    this.liquid = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0385, 0.0375, 0.004, 12), new THREE.MeshLambertMaterial(), DEFS.cup.max);
-    this.blobMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 6, 5), new THREE.MeshLambertMaterial(), BLOBS);
+    this.liquid = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0385, 0.0375, 0.004, 12), lit(new THREE.MeshLambertMaterial()), DEFS.cup.max);
+    this.blobMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 6, 5), lit(new THREE.MeshLambertMaterial()), BLOBS);
     for (const x of [this.liquid, this.blobMesh]) {
       x.frustumCulled = false;
       for (let i = 0; i < x.count; i++) {

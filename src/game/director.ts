@@ -43,7 +43,7 @@ export class Director {
   private oneam = false;
   private blackUntil = 0;
   private callLine = -1;
-  private callT = 0;
+  callT = 0;
   /** The phone has left its cradle, so putting it back hangs up. */
   private lifted = false;
   private phoneSpeaker = { bubbleAt: new THREE.Vector3(), name: 'DALE' };
@@ -58,7 +58,6 @@ export class Director {
   private seen = new Set<string>();
   private walkIns = 0;
   private rushT = 0;
-  private rushed = false;
   // Sandbox dials.
   private box = { customers: true, monsters: true, moon: false, slow: false, big: false, heat: 0 };
 
@@ -155,7 +154,7 @@ export class Director {
     };
     const { at, yaw } = this.front();
     this.board.show(
-      (c, w, h) => this.sign(c, w, h, 'OPTIONS', [`Turning: ${s.snapTurn ? 'snap' : 'smooth'}`, `Comfort vignette: ${s.comfort ? 'on' : 'off'}`, `Height offset: ${s.height > 0 ? '+' : ''}${Math.round(s.height * 100)} cm`, `Volume: ${Math.round(s.volume * 100)}%`, `Pointing at the next job: ${{ auto: 'until you know it', always: 'always', off: 'never' }[s.guide]}`]),
+      (c, w, h) => this.sign(c, w, h, 'OPTIONS', [`Turning: ${s.snapTurn ? 'snap' : 'smooth'}`, `Comfort vignette: ${s.comfort ? 'on' : 'off'}`, `Height offset: ${s.height > 0 ? '+' : ''}${Math.round(s.height * 100)} cm`, `Volume: ${Math.round(s.volume * 100)}%`, `Pointing at the next job: ${{ auto: 'only if you are stuck', always: 'always', off: 'never' }[s.guide]}`]),
       [
         { label: 'TURNING', act: () => ((s.snapTurn = !s.snapTurn), redo()) },
         { label: 'VIGNETTE', act: () => ((s.comfort = !s.comfort), redo()) },
@@ -183,7 +182,7 @@ export class Director {
     this.paused = true;
     const { at, yaw } = this.front();
     this.board.show(
-      (c, w, h) => this.sign(c, w, h, 'ON A BREAK', [`Night ${this.night + 1}: ${this.plan.title}${this.save.hard ? ' (hard)' : ''}`, `Earned so far: $${(this.stats.pay + this.stats.tips).toFixed(2)}`, 'Time is stopped. More than usual.']),
+      (c, w, h) => this.sign(c, w, h, 'ON A BREAK', [`Night ${this.night + 1}: ${this.plan.title}${this.save.hard ? ' (hard)' : ''}`, `Earned so far: $${(this.stats.pay + this.stats.tips).toFixed(2)}`, ...this.plan.tips.map((t) => `${t}.`)]),
       [
         { label: 'BACK TO WORK', color: '#ef6a3d', wide: true, act: () => this.closeMenu() },
         { label: 'OPTIONS', act: () => this.options(() => this.pauseBoard()) },
@@ -256,7 +255,6 @@ export class Director {
     this.blackUntil = 0;
     this.koTonight.clear();
     this.seen.clear();
-    this.rushed = false;
     this.incidentAt = g.time;
     this.box = { customers: true, monsters: true, moon: false, slow: false, big: false, heat: 0 };
     this.dials();
@@ -286,7 +284,7 @@ export class Director {
   startSandbox() {
     this.reset();
     this.state = 'sandbox';
-    this.tune = tuning(0, this.save.hard);
+    this.tune = this.sandboxTune(0);
     g.player.toSpawn();
     g.store.setClock('LATE');
     g.ui.announce('SANDBOX', g.player.input.xr ? 'Y button opens the control board' : 'M opens the control board', 4.5, '#ff7ab8');
@@ -330,7 +328,7 @@ export class Director {
     if (this.callT > 1.9 + line.length * 0.058) {
       this.callLine++;
       this.callT = 0;
-      if (this.callLine >= this.plan.call.length) this.openShop(this.plan.tips[0], this.plan.tips[1]);
+      if (this.callLine >= this.plan.call.length) this.openShop();
       else this.speak(this.callLine);
     }
   }
@@ -339,11 +337,11 @@ export class Director {
     g.sfx.babble(this.phoneSpeaker.bubbleAt, line, 1.05);
     g.ui.say(this.phoneSpeaker, line, 2 + line.length * 0.058, 'calm', 'DALE');
   }
-  private openShop(a: string, b = '') {
+  private openShop(note = '') {
     this.state = 'shift';
     this.gap = 1.5;
     g.ui.hush(this.phoneSpeaker);
-    g.ui.announce('OPEN', b ? `${a}. ${b}.` : a, 5.5);
+    g.ui.announce('OPEN', note, 2.5);
   }
 
   // ---- Beats ----
@@ -395,9 +393,6 @@ export class Director {
       else this.visit(p, 0, [pick(['coffee', 'cola', 'fries'] as RecipeId[])]);
     } else return;
     this.rushT = rand(...t.rush);
-    if (this.rushed) return;
-    this.rushed = true;
-    g.ui.announce('STILL OPEN', 'Customers keep coming. Serve them, or finish this fast.', 3.5);
   }
   /** Somebody unfamiliar who has not been in yet tonight. */
   private stranger(): Person {
@@ -466,12 +461,17 @@ export class Director {
     const n = chance(0.65) ? Math.ceil(rand(0.01, 2.99)) : 0;
     this.visit(p, n, n === 0 || chance(0.35) ? [pick(foods)] : []);
   }
+  /** Warms up over ten minutes, but nobody summons a ghoul to watch it flail. */
+  private sandboxTune(heat: number) {
+    const t = tuning(heat * LAST, this.save.hard);
+    return { ...t, brawl: Math.max(t.brawl, 0.6) };
+  }
   private runSandbox(dt: number) {
     this.gap -= dt;
     this.box.heat += dt;
     if (this.gap > 0) return;
     const heat = clamp(this.box.heat / 600, 0, 1);
-    this.tune = tuning(heat * LAST, this.save.hard);
+    this.tune = this.sandboxTune(heat);
     this.gap = rand(8, 14) * lerp(1, 0.55, heat);
     const people = g.cast.customers.length;
     const foes = g.cast.monsters.length;

@@ -15,6 +15,7 @@ export interface Night {
   title: string;
   /** Voicemail from Dale, the manager. */
   call: string[];
+  /** The short version of the call, on the pause board for anyone who wants it. */
   tips: string[];
   beats: Beat[];
   /** Shown on the end-of-shift receipt. */

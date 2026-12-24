@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lit } from '../world/light';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import url from '../assets/hands.glb?url';
@@ -72,7 +73,7 @@ export class HandModel {
     for (const [k, a] of Object.entries(whole.attributes)) geo.setAttribute(k, a);
     geo.setIndex(mine);
     skin.geometry = geo;
-    skin.material = new THREE.MeshLambertMaterial({ map: (skin.material as THREE.MeshStandardMaterial).map });
+    skin.material = lit(new THREE.MeshLambertMaterial({ map: (skin.material as THREE.MeshStandardMaterial).map }));
     skin.castShadow = true;
     skin.frustumCulled = false;
 

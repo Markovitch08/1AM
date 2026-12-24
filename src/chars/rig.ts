@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { g } from '../core/ctx';
 import { GROUPS, RAPIER, type Ent } from '../core/physics';
 import { clamp, damp, rand } from '../core/util';
-import { buildBody, drawFace, P, PARTS, type Dims, type Expr, type Look } from './look';
+import { buildBody, P, PARTS, type Dims, type Expr, type Look } from './look';
+import { drawClothes, drawFace, SHEET } from './paint';
 import type { Pose } from './pose';
+import { lit } from '../world/light';
 
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
@@ -57,7 +59,8 @@ export class Rig {
     const { geo, dims, centres } = buildBody(look);
     this.dims = dims;
     const cv = document.createElement('canvas');
-    cv.width = cv.height = 64;
+    cv.width = SHEET.w;
+    cv.height = SHEET.h;
     this.ctx = cv.getContext('2d')!;
     this.tex = new THREE.CanvasTexture(cv);
     this.tex.colorSpace = THREE.SRGBColorSpace;
@@ -65,7 +68,7 @@ export class Rig {
     this.tex.generateMipmaps = false;
     this.tex.minFilter = THREE.LinearFilter;
     charMat ??= new THREE.MeshLambertMaterial({ vertexColors: true });
-    this.mat = charMat.clone();
+    this.mat = lit(charMat.clone());
     this.mat.map = this.tex;
     this.mat.side = look.ghost || look.coat !== undefined ? THREE.DoubleSide : THREE.FrontSide;
     if (look.ghost) {
@@ -155,15 +158,17 @@ export class Rig {
       this.eyes.matrixAutoUpdate = false;
       g.scene.add(this.eyes);
     }
+    drawClothes(this.ctx, look);
     this.setFace('calm', false);
     this.sync();
   }
 
-  setFace(e: Expr, blink: boolean) {
-    const k = `${e}${blink}`;
+  /** `hurt` runs from 0, untouched, to 3, somebody should call somebody. */
+  setFace(e: Expr, blink: boolean, hurt = 0) {
+    const k = `${e}${blink}${hurt}`;
     if (k === this.face) return;
     this.face = k;
-    drawFace(this.ctx, this.look, e, blink);
+    drawFace(this.ctx, this.look, e, blink, hurt);
     this.tex.needsUpdate = true;
   }
 

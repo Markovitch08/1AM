@@ -65,7 +65,7 @@ export class Cast {
     const p = c.rig.pos[0].clone();
     g.fx.emit('smoke', p, 18, 0x2a2030, 2);
     g.fx.emit('goo', p, 14, m.goo, 2.4);
-    const look = id === 'copycat' ? { ...c.rig.look, face: 'blank' as const, skin: m.look.skin, claws: false } : m.look;
+    const look = id === 'copycat' ? { ...c.rig.look, face: 'blank' as const, skin: m.look.skin, claws: false, beard: false, moustache: false, ooze: m.look.ooze } : m.look;
     c.morph(look, { name: m.title, hp: m.hp, speed: m.speed, pitch: m.pitch, stance: m.stance });
     this.arm(c, id, ambush);
     g.store.flicker(1);

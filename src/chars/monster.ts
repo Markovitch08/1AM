@@ -29,6 +29,7 @@ export class MonsterBrain implements Brain {
       throws: m.throws,
       feint: m.id === 'gremlin' ? 0 : t.feint,
       flanks: true,
+      skill: m.brawler ? t.brawl : 0,
       psychic: m.id === 'ghost' || m.id === 'boss',
       taunts: () => pick(m.lines),
       onStrike: m.id === 'boss' ? () => this.quake() : undefined,
@@ -138,6 +139,12 @@ export class MonsterBrain implements Brain {
     this.fight.drop();
     if (this.roar > 0) this.roar = 0;
     if (chance(0.35)) g.sfx.growl(c.pos, c.pitch * 1.6);
+  }
+  blocked() {
+    const { c } = this;
+    g.sfx.clack(c.rig.pos[1], 7, true);
+    g.fx.emit('spark', c.rig.pos[1], 7, 0xffffff, 2.4);
+    this.fight.blocked();
   }
   grabbed() {
     this.fight.drop();

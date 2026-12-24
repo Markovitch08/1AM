@@ -9,6 +9,7 @@ import type { Hand } from '../player/hand';
 import { RECIPES, type Order, type Scan } from '../game/orders';
 import { FILL_COLOR, type Fill, type Item } from './items';
 import { SPOT, TOP } from './layout';
+import { lit } from './light';
 
 /** Where the three drinks come out. */
 const TAP_X = SPOT.dispenser.x - 0.16;
@@ -72,7 +73,14 @@ export class Stations {
   private drawer: THREE.Mesh;
   private drawerOpen = 0;
   private drawerWant = 0;
-  private microDoor: THREE.Mesh;
+  private microDoor: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private door = new THREE.Group();
+  private clock = new Panel(0.1, 0.036, 96, 36);
+  private clockText = '';
+  private heat: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private heatNow = 0;
+  private oilTex: THREE.CanvasTexture;
+  private oilT = 0;
   private micro = { on: false, t: 0 };
   private pour: { fill: Fill; t: number; x: number; z: number } | null = null;
   private lockLamp: THREE.Mesh;
@@ -151,7 +159,23 @@ export class Stations {
     const gx = (gr.min.x + gr.max.x) / 2;
     p.push(at(box(1.02, 0.05, 0.54, 0x59656b, 0.01), gx, Y + 0.015, 3.68), at(box(0.94, 0.012, 0.46, 0x1b1e20), gx, Y + 0.042, 3.68), at(box(1.0, 0.09, 0.03, 0x8b979b), gx, Y + 0.08, 3.94));
     solid(gx, Y + 0.024, 3.68, 1.02, 0.048, 0.54);
-    for (const k of [-0.36, -0.12, 0.12, 0.36]) p.push(at(cyl(0.022, 0.022, 0.03, 0xef6a3d, 10), gx + k, Y - 0.06, 3.4, Math.PI / 2));
+    // Everything on the plate itself is flush: patties have to lie flat.
+    for (let i = 0; i < 11; i++) p.push(at(box(0.034, 0.002, 0.44, 0x2c3134), gx - 0.42 + i * 0.084, Y + 0.0482, 3.68));
+    for (const [x, z, w, d, r] of [[-0.3, 0.1, 0.12, 0.07, 0.4], [0.1, -0.08, 0.16, 0.05, -0.3], [0.32, 0.12, 0.08, 0.09, 1.1], [-0.12, 0.16, 0.1, 0.03, 0.1], [0.24, -0.15, 0.06, 0.05, 0.8]]) p.push(at(cyl(w / 2, w / 2, 0.0015, 0x4a2f16, 9).scale(1, 1, d / w), gx + x, Y + 0.0495, 3.68 + z, 0, r));
+    // Raised lip, drip gutter, scorched splashback.
+    for (const k of [-1, 1]) p.push(at(box(0.022, 0.05, 0.5, 0x9aa7ab, 0.006), gx + k * 0.5, Y + 0.06, 3.69));
+    p.push(at(box(0.94, 0.006, 0.03, 0x3a2a18), gx, Y + 0.043, 3.435), at(box(1.0, 0.24, 0.014, [0x6b5a48, 0xaab4b6], 0.004), gx, Y + 0.16, 3.924));
+    for (const [x, y, w, h] of [[-0.3, 0.13, 0.2, 0.1], [0.06, 0.11, 0.26, 0.07], [0.33, 0.15, 0.13, 0.14]]) p.push(at(box(w, h, 0.004, [0x3a2616, 0x8a7a68]), gx + x, Y + y, 3.916));
+    p.push(at(box(1.0, 0.13, 0.02, [0x59656b, 0x8b979b], 0.004), gx, Y - 0.07, 3.394));
+    [-0.36, -0.12, 0.12, 0.36].forEach((k, i) => {
+      p.push(at(cyl(0.034, 0.036, 0.008, 0x23272b, 16), gx + k, Y - 0.07, 3.381, Math.PI / 2), at(cyl(0.024, 0.028, 0.03, 0xef6a3d, 12), gx + k, Y - 0.07, 3.366, Math.PI / 2));
+      const a = 0.5 + i * 0.8;
+      p.push(at(at(box(0.006, 0.022, 0.006, 0xfff6e0), 0, 0.012), gx + k, Y - 0.07, 3.35, 0, 0, a));
+      for (let n = -2; n <= 2; n++) p.push(at(at(box(0.003, 0.008, 0.002, 0xe4dfd0), 0, 0.044), gx + k, Y - 0.07, 3.383, 0, 0, n * 0.55));
+    });
+    // Hot bars between the ridges, brighter the busier it is.
+    const heat: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 10; i++) heat.push(at(box(0.012, 0.0015, 0.4, i % 3 ? 0xff5a1a : 0xff8a2a), gx - 0.378 + i * 0.084, Y + 0.0487, 3.69));
     const fr = SPOT.fryer;
     const fx = (fr.min.x + fr.max.x) / 2;
     p.push(...[-1, 1].map((s) => at(box(0.03, 0.1, 0.44, 0x8b979b), fx + s * 0.225, Y + 0.05, 3.68)), ...[-1, 1].map((s) => at(box(0.48, 0.1, 0.03, 0x8b979b), fx, Y + 0.05, 3.68 + s * 0.215)));
@@ -159,9 +183,46 @@ export class Stations {
       solid(fx + s * 0.225, Y + 0.05, 3.68, 0.03, 0.1, 0.44);
       solid(fx, Y + 0.05, 3.68 + s * 0.215, 0.48, 0.1, 0.03);
     }
-    const oil = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.4).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0xd99a26, emissive: 0x3a2200 }));
+    // Rolled rim, control strip and one battered basket sitting in it.
+    for (const s of [-1, 1]) p.push(at(cyl(0.019, 0.019, 0.47, 0xb4c0c4, 8), fx + s * 0.225, Y + 0.1, 3.68, Math.PI / 2), at(cyl(0.019, 0.019, 0.48, 0xb4c0c4, 8), fx, Y + 0.1, 3.68 + s * 0.215, 0, 0, Math.PI / 2));
+    p.push(at(box(0.48, 0.13, 0.02, [0x59656b, 0x8b979b], 0.004), fx, Y - 0.07, 3.394), at(cyl(0.03, 0.033, 0.03, 0x23272b, 14), fx - 0.13, Y - 0.07, 3.374, Math.PI / 2), at(box(0.005, 0.024, 0.006, 0xef6a3d), fx - 0.13, Y - 0.06, 3.357), at(box(0.12, 0.035, 0.008, 0x14181a), fx + 0.05, Y - 0.07, 3.381));
+    const wire = 0xa8b2b4;
+    for (const s of [-1, 1]) {
+      p.push(at(box(0.007, 0.007, 0.35, wire), fx + s * 0.185, Y + 0.092, 3.68), at(box(0.37, 0.007, 0.007, wire), fx, Y + 0.092, 3.68 + s * 0.175));
+      p.push(at(box(0.005, 0.005, 0.35, wire), fx + s * 0.18, Y + 0.058, 3.68), at(box(0.36, 0.005, 0.005, wire), fx, Y + 0.058, 3.68 + s * 0.17));
+      for (let i = 0; i < 8; i++) p.push(at(box(0.004, 0.062, 0.004, wire), fx + s * 0.182, Y + 0.062, 3.68 - 0.16 + i * 0.0457), at(box(0.004, 0.062, 0.004, wire), fx - 0.165 + i * 0.047, Y + 0.062, 3.68 + s * 0.172));
+      p.push(at(box(0.006, 0.006, 0.14, wire), fx + s * 0.02, Y + 0.115, 3.455, -0.25));
+    }
+    p.push(at(box(0.055, 0.026, 0.13, 0x23272b, 0.01), fx, Y + 0.14, 3.35, -0.25));
+    heat.push(at(ball(0.009, 0xff7a2a, 1, 1, 0.5, 8), fx + 0.17, Y - 0.07, 3.383));
+    this.heat = new THREE.Mesh(merge(...heat), new THREE.MeshBasicMaterial({ vertexColors: true }));
+    // Oil: three frames of bubbles, played faster when something is in it.
+    const ob = document.createElement('canvas');
+    ob.width = 128 * 3;
+    ob.height = 128;
+    const oc = ob.getContext('2d')!;
+    for (let f = 0; f < 3; f++) {
+      oc.fillStyle = '#c98a1e';
+      oc.fillRect(f * 128, 0, 128, 128);
+      for (let i = 0; i < 70; i++) {
+        const r = 2 + ((i * 5 + f * 3) % 6);
+        const x = 9 + ((i * 47 + f * 29) % 110);
+        const y = 9 + ((i * 71 + f * 13) % 110);
+        oc.fillStyle = i % 3 ? '#e6ae3a' : '#a86a12';
+        oc.beginPath();
+        oc.arc(f * 128 + x, y, r, 0, 7);
+        oc.fill();
+        oc.fillStyle = '#ffe9a0';
+        oc.fillRect(f * 128 + x - r * 0.4, y - r * 0.5, 2, 2);
+      }
+    }
+    this.oilTex = new THREE.CanvasTexture(ob);
+    this.oilTex.colorSpace = THREE.SRGBColorSpace;
+    this.oilTex.magFilter = THREE.NearestFilter;
+    this.oilTex.repeat.x = 1 / 3;
+    const oil = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.4).rotateX(-Math.PI / 2), lit(new THREE.MeshLambertMaterial({ map: this.oilTex, emissive: 0x3a2200 })));
     oil.position.set(fx, Y + 0.03, 3.68);
-    g.scene.add(oil);
+    g.scene.add(oil, this.heat);
     const m = SPOT.micro;
     const mx = (m.min.x + m.max.x) / 2;
     p.push(at(box(0.7, 0.03, 0.42, 0xd5dbdd, 0.008), mx + 0.06, Y + 0.035, 3.72), at(box(0.7, 0.03, 0.42, 0xd5dbdd, 0.008), mx + 0.06, Y + 0.365, 3.72), at(box(0.03, 0.33, 0.42, 0xd5dbdd), mx - 0.275, Y + 0.2, 3.72), at(box(0.15, 0.33, 0.42, 0xb9c4c8, 0.008), mx + 0.335, Y + 0.2, 3.72), at(box(0.52, 0.3, 0.02, 0x3a4348), mx, Y + 0.2, 3.92));
@@ -169,10 +230,35 @@ export class Stations {
     solid(mx + 0.06, Y + 0.365, 3.72, 0.7, 0.03, 0.42);
     solid(mx - 0.275, Y + 0.2, 3.72, 0.03, 0.33, 0.42);
     solid(mx + 0.335, Y + 0.2, 3.72, 0.15, 0.33, 0.42);
-    this.microDoor = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.31, 0.015), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.55, toneMapped: false }));
-    this.microDoor.position.set(mx, Y + 0.2, 3.505);
-    this.microDoor.visible = false;
-    g.scene.add(this.microDoor);
+    // Inside: dingy walls, a turntable, a stain nobody will talk about.
+    p.push(at(box(0.004, 0.29, 0.4, 0x9a9684), mx - 0.258, Y + 0.2, 3.72), at(box(0.004, 0.29, 0.4, 0x9a9684), mx + 0.258, Y + 0.2, 3.72), at(box(0.51, 0.004, 0.4, 0x8a8674), mx, Y + 0.348, 3.72));
+    p.push(at(cyl(0.165, 0.165, 0.003, 0xbfe0e2, 20), mx, Y + 0.0505, 3.71), at(cyl(0.13, 0.13, 0.0036, 0x9cc6ca, 20), mx, Y + 0.0505, 3.71), at(cyl(0.05, 0.05, 0.0044, 0x8a4a1c, 8), mx + 0.06, Y + 0.0505, 3.67));
+    // Outside: feet, vents, a panel of buttons that have never been used, and a handle.
+    for (const q of [-0.24, 0.36]) p.push(at(cyl(0.02, 0.024, 0.02, 0x23272b, 8), mx + q, Y + 0.01, 3.55));
+    for (let i = 0; i < 6; i++) p.push(at(box(0.26, 0.004, 0.012, 0x7c888c), mx, Y + 0.381, 3.66 + i * 0.03));
+    p.push(at(box(0.132, 0.3, 0.006, 0x23272b, 0.003), mx + 0.335, Y + 0.2, 3.509), at(box(0.108, 0.042, 0.004, 0x061410), mx + 0.335, Y + 0.315, 3.506));
+    for (let i = 0; i < 9; i++) p.push(at(box(0.026, 0.02, 0.006, i === 4 ? 0xef6a3d : 0xd5dbdd, 0.003), mx + 0.372 - (i % 3) * 0.037, Y + 0.265 - Math.floor(i / 3) * 0.029, 3.504));
+    this.clock.mesh.position.set(mx + 0.335, Y + 0.315, 3.5025);
+    this.clock.mesh.rotation.y = Math.PI;
+    // The door swings on its left-hand edge and shuts itself when the machine runs.
+    const dw = 0.55;
+    const slab = (w: number, h: number, x: number, y: number) => at(box(w, h, 0.02, 0xd5dbdd, 0.005), x, y);
+    const door = new THREE.Mesh(merge(slab(dw, 0.045, dw / 2, 0.143), slab(dw, 0.045, dw / 2, -0.143), slab(0.05, 0.25, 0.025, 0), slab(0.07, 0.25, dw - 0.035, 0), at(cyl(0.01, 0.01, 0.2, 0x59656b, 8), dw - 0.035, 0, -0.035), at(box(0.014, 0.014, 0.03, 0x59656b), dw - 0.035, 0.09, -0.02), at(box(0.014, 0.014, 0.03, 0x59656b), dw - 0.035, -0.09, -0.02)), matProp);
+    this.door.add(door);
+    this.door.position.set(mx - 0.285, Y + 0.2, 3.5);
+    this.microDoor = new THREE.Mesh(new THREE.PlaneGeometry(0.43, 0.25).rotateY(Math.PI), new THREE.MeshBasicMaterial({ color: 0x1a2422, transparent: true, opacity: 0.55, toneMapped: false, side: THREE.DoubleSide }));
+    this.microDoor.position.set(0.265, 0, 0);
+    this.door.add(this.microDoor);
+    this.door.rotation.y = DOOR_OPEN;
+    g.scene.add(this.door, this.clock.mesh);
+    // Cupboards under the worktop, and tiles behind it.
+    for (const [x, w] of [[-2.05, 0.92], [-1.1, 0.9], [-0.15, 0.9], [0.8, 0.9], [1.75, 0.9]]) {
+      p.push(at(box(w, 0.6, 0.016, [0x9a978c, 0xd2cdbd], 0.006), x, 0.42, 3.395), at(box(w - 0.12, 0.48, 0.006, [0x8c897f, 0xc0bbab], 0.003), x, 0.42, 3.387), at(box(0.16, 0.014, 0.02, 0x59656b, 0.004), x, 0.67, 3.378));
+    }
+    for (let r = 0; r < 4; r++) {
+      p.push(at(box(4.4, 0.004, 0.003, 0x75827f), -0.2, Y + 0.13 + r * 0.11, 3.929));
+      for (let i = 0; i < 21; i++) p.push(at(box(0.004, 0.11, 0.003, 0x75827f), -2.3 + i * 0.21 + (r % 2) * 0.1, Y + 0.185 + r * 0.11, 3.929));
+    }
     this.buttons.push(new Button(new THREE.Vector3(mx + 0.335, Y + 0.12, 3.5), 0.075, at(cyl(0.032, 0.036, 0.025, 0x3fae5a, 14), 0, 0, 0, Math.PI / 2), () => this.startMicro(), new THREE.Vector3(0, 0, 1), 'microwave'));
 
     // Bell, void key, door lock.
@@ -414,7 +500,7 @@ export class Stations {
   private startMicro() {
     if (this.micro.on) return;
     this.micro = { on: true, t: 3.6 };
-    this.microDoor.visible = true;
+    g.sfx.clack({ x: 1.35, y: 1.1, z: 3.5 }, 5, true);
   }
 
   /** Trigger held on a tool. */
@@ -504,7 +590,10 @@ export class Stations {
       hot++;
       if (it.def.cooks || it.def.volatile || it.stack.length) g.items.warm(it, dt * 0.13);
       if (Math.random() < dt * 3) g.fx.emit('smoke', it.pos, 1, it.cook > 1.5 ? 0x222222 : 0xcccccc, 0.15);
+      // Fat spits.
+      if (Math.random() < dt * 5) g.fx.emit('drop', it.pos, 2, 0xffd27a, 1.1, { x: 0, y: 1, z: 0 });
     }
+    this.heatNow += (Math.min(1, hot * 0.5) - this.heatNow) * damp(2, dt);
     g.sfx.loop('grill', { x: -0.85, y: 1, z: 3.7 }, 'sizzle', hot ? 0.05 + Math.min(4, hot) * 0.03 : 0);
 
     // Fryer.
@@ -519,7 +608,11 @@ export class Stations {
         g.sfx.bell({ x: 0.35, y: 1, z: 3.7 });
       }
       if (Math.random() < dt * 14) g.fx.emit('drop', it.pos, 2, 0xf0b83a, 0.8);
+      if (Math.random() < dt * 5) g.fx.emit('smoke', { x: it.pos.x, y: TOP + 0.08, z: it.pos.z }, 1, 0xe8e4d8, 0.25, { x: 0, y: 1, z: 0 });
     }
+    this.oilT += dt * (dip ? 11 : 1.6);
+    this.oilTex.offset.x = (Math.floor(this.oilT) % 3) / 3;
+    this.heat.material.color.setScalar(0.35 + this.heatNow * 1.1 + Math.sin(g.time * 7) * 0.05 * (0.3 + this.heatNow));
     g.sfx.loop('fryer', { x: 0.35, y: 1, z: 3.7 }, 'sizzle', dip ? 0.2 : 0);
 
     // Faces on the grill count too.
@@ -552,10 +645,25 @@ export class Stations {
       }
       if (this.micro.t <= 0) {
         this.micro.on = false;
-        this.microDoor.visible = false;
         g.sfx.bell({ x: 1.35, y: 1.2, z: 3.6 });
         if (inside.some((i) => i.def.metal)) g.fx.blast({ x: 1.35, y: TOP + 0.2, z: 3.6 }, 1.3, 3);
-      } else if (Math.floor(before * 4) !== Math.floor(this.micro.t * 4)) (this.microDoor.material as THREE.MeshBasicMaterial).opacity = rand(0.45, 0.62);
+      } else if (Math.floor(before * 4) !== Math.floor(this.micro.t * 4)) this.microDoor.material.opacity = rand(0.45, 0.62);
+    }
+    this.door.rotation.y += ((this.micro.on ? 0 : DOOR_OPEN) - this.door.rotation.y) * damp(this.micro.on ? 16 : 6, dt);
+    this.microDoor.material.color.setHex(this.micro.on ? 0xffd27a : 0x1a2422);
+    // Never been set. Nobody knows how.
+    const t = this.micro.on ? `0:0${Math.ceil(this.micro.t)}` : g.store.creep ? '1:00' : g.time % 2 < 1 ? '12:00' : '';
+    if (t !== this.clockText) {
+      this.clockText = t;
+      this.clock.draw((c, w, h) => {
+        c.fillStyle = '#061410';
+        c.fillRect(0, 0, w, h);
+        c.fillStyle = g.store.creep && !this.micro.on ? '#ff3a3a' : '#5dffb0';
+        c.font = '34px VT323';
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(t, w / 2, h / 2 + 2);
+      });
     }
     g.sfx.loop('micro', { x: 1.35, y: 1.1, z: 3.6 }, 'microwave', this.micro.on ? 0.16 : 0);
 
@@ -637,10 +745,11 @@ export class Stations {
     this.drawerWant = 0;
     this.pour = null;
     this.micro.on = false;
-    this.microDoor.visible = false;
     (this.lockLamp.material as THREE.MeshBasicMaterial).color.setHex(0x35d063);
   }
 }
 const _a = new THREE.Vector3();
+/** How far round the microwave door hangs when nothing is cooking. */
+const DOOR_OPEN = 2.75;
 const MSGS = ['NOT A PRODUCT', 'NOT HUMAN', 'EXPIRED 1887', 'RECALLED ITEM', 'WHAT IS THAT'];
 const pickMsg = () => MSGS[Math.floor(Math.random() * MSGS.length)];
