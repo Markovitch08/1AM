@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { g } from '../core/ctx';
 import { at, ball, box, cyl, merge } from '../core/build';
 import { matGlow, matProp, uvOf } from '../core/textures';
@@ -8,6 +9,10 @@ import type { Hand } from '../player/hand';
 import { RECIPES, type Order, type Scan } from '../game/orders';
 import { FILL_COLOR, type Fill, type Item } from './items';
 import { SPOT, TOP } from './layout';
+
+/** Where the three drinks come out. */
+const TAP_X = SPOT.dispenser.x - 0.16;
+const TAP_Z = [-0.24, 0, 0.24].map((d) => SPOT.dispenser.z + d);
 
 /** A physical push button: touch it with a hand (or click it on desktop). */
 export class Button {
@@ -62,7 +67,7 @@ export class Stations {
   order: { name: string; order: Order; patience: number } | null = null;
   private screen = new Panel(0.34, 0.24, 256, 180);
   private pole = new Panel(0.3, 0.1, 192, 64);
-  private ticket = new Panel(0.36, 0.46, 288, 368);
+  private ticket = new Panel(0.45, 0.575, 432, 552);
   private ticketKey = '?';
   private drawer: THREE.Mesh;
   private drawerOpen = 0;
@@ -108,8 +113,8 @@ export class Stations {
 
     // Order ticket on a stand.
     const T = SPOT.ticket;
-    p.push(at(box(0.4, 0.5, 0.02, 0x23272b, 0.006), T.x, Y + 0.36, T.z - 0.02, -0.12), at(cyl(0.015, 0.015, 0.14, 0x59656b, 8), T.x, Y + 0.07, T.z - 0.02), at(cyl(0.09, 0.1, 0.015, 0x59656b, 14), T.x, Y + 0.008, T.z - 0.02));
-    this.ticket.mesh.position.set(T.x, Y + 0.36, T.z - 0.007);
+    p.push(at(box(0.49, 0.615, 0.02, 0x23272b, 0.006), T.x, Y + 0.42, T.z - 0.02, -0.12), at(cyl(0.015, 0.015, 0.14, 0x59656b, 8), T.x, Y + 0.07, T.z - 0.02), at(cyl(0.09, 0.1, 0.015, 0x59656b, 14), T.x, Y + 0.008, T.z - 0.02));
+    this.ticket.mesh.position.set(T.x, Y + 0.42, T.z - 0.007);
     this.ticket.mesh.rotation.x = -0.12;
     g.scene.add(this.ticket.mesh);
 
@@ -133,8 +138,8 @@ export class Stations {
     solid(D.x + 0.06, Y + 0.3, D.z, 0.3, 0.6, 0.74);
     solid(D.x - 0.12, Y + 0.42, D.z, 0.1, 0.1, 0.74);
     (['coffee', 'cola', 'slush'] as const).forEach((f, i) => {
-      const z = D.z - 0.24 + i * 0.24;
-      const x = D.x - 0.16;
+      const z = TAP_Z[i];
+      const x = TAP_X;
       p.push(at(cyl(0.014, 0.018, 0.07, 0xc9d2d6, 8), x, Y + 0.34, z), at(box(0.01, 0.13, 0.17, FILL_COLOR[f]), D.x - 0.095, Y + 0.54, z));
       this.buttons.push(
         new Button(new THREE.Vector3(x - 0.025, Y + 0.42, z), 0.075, at(cyl(0.032, 0.036, 0.03, [0x8a5a2a, 0xc3202b, 0x36c6f0][i], 14), 0, 0, 0, 0, 0, Math.PI / 2), () => this.dispense(f, x, z), new THREE.Vector3(1, 0, 0), f),
@@ -219,6 +224,34 @@ export class Stations {
     this.beam.visible = false;
     g.scene.add(this.beam);
 
+    // Names on things, lying flat along the edge nearest the player. One texture, one draw call.
+    const names: [string, number, number, number][] = [
+      ['ORDERS HERE', -0.98, 1.76, 0],
+      ['SCAN', 0.42, 1.855, 0],
+      ['GRILL', gx, 3.375, Math.PI],
+      ['FRYER', fx, 3.425, Math.PI],
+      ['MICROWAVE', mx, 3.46, Math.PI],
+    ];
+    const cv = document.createElement('canvas');
+    cv.width = 512;
+    cv.height = 80 * names.length;
+    const cx = cv.getContext('2d')!;
+    cx.font = '54px Bungee';
+    cx.textAlign = 'center';
+    cx.textBaseline = 'middle';
+    const quads = names.map(([text, x, z, turn], i) => {
+      cx.fillStyle = turn || text === 'SCAN' ? '#23272b' : '#ef6a3d';
+      cx.fillText(text, 256, 80 * i + 44, 500);
+      const q = new THREE.PlaneGeometry(0.3, 0.047);
+      const uv = q.getAttribute('uv');
+      for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - (i + 1 - uv.getY(k)) / names.length);
+      return q.rotateX(-Math.PI / 2).rotateY(turn).translate(x, Y + (i ? 0.003 : 0.0155), z);
+    });
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    g.scene.add(new THREE.Mesh(mergeGeometries(quads), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })));
+
     const mesh = new THREE.Mesh(merge(...p), matProp);
     mesh.castShadow = mesh.receiveShadow = true;
     g.scene.add(mesh, new THREE.Mesh(merge(...glow), matGlow));
@@ -250,8 +283,10 @@ export class Stations {
       if (!silent) g.sfx.beep(this.regAt, false);
       return;
     }
-    if (g.time - it.scannedAt < 0.7) return;
+    // Waving one thing about over the glass is still one thing.
+    const again = g.time - it.scannedAt < 2.5;
     it.scannedAt = g.time;
+    if (again) return;
     this.scans.push({ id: it.def.id, price: it.def.price });
     g.sfx.beep(it.pos);
     this.drawScreen();
@@ -303,6 +338,9 @@ export class Stations {
       c.fillText(msg ? '????' : `$${total.toFixed(2)}`, w / 2, h / 2 + 2);
     });
   }
+  get pouring() {
+    return !!this.pour;
+  }
   openDrawer() {
     this.drawerWant = 1;
   }
@@ -312,7 +350,9 @@ export class Stations {
     const key = o ? `${o.name}|${o.order.products}|${o.order.food}|${Math.round(o.patience * 12)}` : '';
     if (key === this.ticketKey) return;
     this.ticketKey = key;
-    this.ticket.draw((c, w, h) => {
+    this.ticket.draw((c, W, H) => {
+      const [w, h] = [288, 368];
+      c.scale(W / w, H / h);
       c.fillStyle = '#fbf6e4';
       c.fillRect(0, 0, w, h);
       c.fillStyle = '#ef6a3d';
@@ -327,27 +367,27 @@ export class Stations {
         wrap(c, 'Enjoy the silence while it lasts.', w - 30).forEach((l, i) => c.fillText(l, 15, 90 + i * 28));
         return;
       }
-      c.font = '600 30px "Barlow Condensed"';
-      c.fillText(o.name, 14, 74, w - 28);
-      let y = 110;
+      c.font = '600 28px "Barlow Condensed"';
+      c.fillText(o.name, 14, 70, w - 28);
+      let y = 104;
       if (o.order.products.length) {
-        c.font = '28px VT323';
-        c.fillText(`Ring up ${o.order.products.length} item${o.order.products.length > 1 ? 's' : ''}`, 14, y);
-        y += 32;
+        c.font = '600 31px "Barlow Condensed"';
+        c.fillText(`Scan ${o.order.products.length} item${o.order.products.length > 1 ? 's' : ''}`, 14, y);
+        y += 36;
       }
       for (const id of o.order.food) {
         const r = RECIPES[id];
-        c.font = '21px Bungee';
+        c.font = '27px Bungee';
         c.fillStyle = '#c3202b';
         c.fillText(r.name.toUpperCase(), 14, y, w - 28);
         c.fillStyle = '#1b2328';
-        c.font = '25px VT323';
-        const bits = r.fill ? [`cup of ${r.fill}`] : r.id === 'fries' ? ['potato, deep fried'] : [`${r.base === 'bun' ? 'bun' : 'long bun'}, ${r.needs.join(', ')}${r.sauce ? `, ${r.sauce}` : ''}`];
+        c.font = '600 29px "Barlow Condensed"';
+        const bits = r.fill ? [`cup of ${r.fill}`] : r.id === 'fries' ? ['potato, in the fryer'] : [`${r.base === 'bun' ? 'bun' : 'long bun'}, ${r.needs.map((n) => (n === 'patty' || n === 'sausage' ? `cooked ${n}` : n)).join(', ')}${r.sauce ? `, ${r.sauce}` : ''}`];
         for (const b of wrap(c, bits[0], w - 34)) {
-          y += 25;
-          c.fillText(b, 22, y);
+          y += 29;
+          c.fillText(b, 16, y);
         }
-        y += 34;
+        y += 36;
       }
       const k = clamp(o.patience, 0, 1);
       c.fillStyle = '#d8d0b8';
@@ -436,7 +476,9 @@ export class Stations {
     // Scanner glass.
     const over = g.items.inZone(SPOT.scanner);
     for (const it of over)
-      if (!this.inScan.has(it) && it.def.price !== undefined) this.scan(it);
+      if (it.def.price === undefined) continue;
+      else if (this.inScan.has(it)) it.scannedAt = g.time;
+      else this.scan(it);
     this.inScan = new Set(over);
 
     // Cash drawer.
@@ -516,6 +558,22 @@ export class Stations {
       } else if (Math.floor(before * 4) !== Math.floor(this.micro.t * 4)) (this.microDoor.material as THREE.MeshBasicMaterial).opacity = rand(0.45, 0.62);
     }
     g.sfx.loop('micro', { x: 1.35, y: 1.1, z: 3.6 }, 'microwave', this.micro.on ? 0.16 : 0);
+
+    // A cup let go of near a tap settles upright under it: they are far too light to stand up by hand.
+    for (const it of g.items.all) {
+      if (it.def.id !== 'cup' || it.held || it.carrier || it.parent || !it.ent || Math.abs(it.pos.x - TAP_X) > 0.13 || Math.abs(it.pos.y - TOP - 0.1) > 0.12) continue;
+      const z = TAP_Z.find((k) => Math.abs(it.pos.z - k) < 0.11);
+      const b = it.ent.body;
+      const v = b.linvel();
+      if (z === undefined || Math.hypot(v.x, v.y, v.z) > 1.6 || g.items.all.some((o) => o !== it && o.def.id === 'cup' && !o.held && Math.hypot(o.pos.x - TAP_X, o.pos.z - z) < 0.05)) continue;
+      const off = Math.hypot(it.pos.x - TAP_X, it.pos.z - z);
+      const r = b.rotation();
+      if (off < 0.012 && 1 - 2 * (r.x * r.x + r.z * r.z) > 0.99) continue;
+      b.setTranslation({ x: TAP_X, y: TOP + 0.083, z }, true);
+      b.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+      b.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      b.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    }
 
     // Drinks.
     if (this.pour) {

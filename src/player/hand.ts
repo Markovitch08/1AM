@@ -7,6 +7,7 @@ import type { Item } from '../world/items';
 import { TOP, VAULTS, type Rect } from '../world/layout';
 import type { Furn } from '../world/store';
 import { HandModel } from './handmodel';
+import { LEAN } from './input';
 
 export type Grip =
   | { t: 'item'; item: Item; rel: THREE.Matrix4 }
@@ -64,6 +65,9 @@ export class Hand {
     g.scene.add(this.model);
   }
 
+  /** Seconds until an opened hand can push things again. */
+  private softT = 0;
+
   pulse(s: number, ms: number) {
     g.player.input.pulse(this.side, s, ms);
   }
@@ -89,6 +93,7 @@ export class Hand {
   }
 
   drive(dt: number) {
+    if (this.softT > 0 && (this.softT -= dt) <= 0) this.solid(!this.grip);
     this.hist.push(this.target.clone());
     if (this.hist.length > 5) this.hist.shift();
     const n = this.hist.length;
@@ -153,6 +158,7 @@ export class Hand {
   }
 
   private solid(on: boolean) {
+    this.softT = 0;
     this.col.setCollisionGroups(on ? GROUPS.hand : GROUPS.none);
   }
 
@@ -162,7 +168,11 @@ export class Hand {
     g.items.setHeld(it, this);
     const rel = new THREE.Matrix4();
     const gr = it.def.grip;
-    if (gr) rel.makeRotationX(gr.tilt ?? 0).setPosition(0, -gr.y, -0.01);
+    if (gr) {
+      // In VR a long thing lines up with the real handle in the player's fist; a gun lines up with their finger.
+      const lean = g.player.input.xr && !gr.level ? -LEAN : 0;
+      rel.makeRotationX(lean).multiply(_m.makeTranslation(0, -gr.y, -0.01));
+    }
     else {
       _m.compose(this.pos, this.quat, ONE).invert();
       rel.multiplyMatrices(_m, it.m);
@@ -249,6 +259,9 @@ export class Hand {
     this.solid(true);
     if (!gp) return;
     if (gp.t === 'item') {
+      // Fingers are still wrapped around it: do not knock it over on the way out.
+      this.softT = 0.35;
+      this.col.setCollisionGroups(GROUPS.handSoft);
       if (gp.item.gone) return;
       g.items.setHeld(gp.item, null);
       const b = gp.item.ent?.body;
@@ -280,6 +293,24 @@ export class Hand {
       this.model.position.copy(this.target);
       this.model.quaternion.copy(this.targetQ);
     }
+    this.skin.reach(this.elbow());
+  }
+
+  /** Best guess at where the player's elbow is, from the head and this hand. */
+  private elbow() {
+    const { head, forward } = g.player;
+    const out = this.side ? 1 : -1;
+    const flat = Math.hypot(forward.x, forward.z) || 1;
+    const c = -forward.z / flat;
+    const s = -forward.x / flat;
+    // Shoulder, then the elbow on the circle both arm bones can reach, hanging down and a little out.
+    const sh = _v.set(head.x + c * out * 0.18 + s * 0.05, head.y - 0.24, head.z - s * out * 0.18 + c * 0.05);
+    const to = _v2.copy(this.model.position).sub(sh);
+    const d = clamp(to.length(), 0.05, 0.56);
+    to.normalize();
+    const drop = new THREE.Vector3(c * out * 0.35, -1, -s * out * 0.35);
+    drop.addScaledVector(to, -drop.dot(to)).normalize();
+    return sh.addScaledVector(to, d / 2).addScaledVector(drop, Math.sqrt(Math.max(0, 0.29 ** 2 - (d / 2) ** 2)));
   }
 
   sync(dt: number) {
@@ -294,6 +325,8 @@ export class Hand {
       if (this.grip?.t === 'climb') this.model.position.copy(this.grip.at);
       this.model.quaternion.copy(this.quat);
     }
+    this.model.updateMatrix();
+    this.skin.reach(this.elbow());
     this.fingers(dt);
     this.model.visible = g.player.input.xr ? g.player.input.hands[this.side].tracked : true;
   }

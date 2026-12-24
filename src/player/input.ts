@@ -18,8 +18,10 @@ export interface HandIn {
 }
 const hand = (): HandIn => ({ tracked: false, p: new THREE.Vector3(), q: new THREE.Quaternion(), grip: false, gripDown: false, gripUp: false, trig: false, trigDown: false, squeeze: 0, pull: 0 });
 
-// Grip space has the thumb along -Z and knuckles along -Y. The game's hands point knuckles -Z, thumb +Y.
-const GRIP_FIX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+/** A handle in a fist leans forward: it is not square to the forearm. Radians off square, checked against the Touch Plus model. */
+export const LEAN = Math.PI / 6;
+// Grip space has the handle along -Z and the knuckles towards -Y. The game's hands point fingertips -Z, thumb +Y.
+const GRIP_FIX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), LEAN - Math.PI / 2);
 
 /** Reads VR controllers, or mouse and keyboard, into one shape. */
 export class Input {

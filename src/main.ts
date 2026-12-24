@@ -79,6 +79,7 @@ async function boot() {
   });
   g.camera.traverse((o) => o.layers.disable(3));
   g.director.board.root.traverse((o) => o.layers.disable(3));
+  g.director.guide.root.traverse((o) => o.layers.disable(3));
   // The feed cannot film the screen it is being drawn on.
   g.stations.monitor.layers.disable(3);
 
@@ -225,6 +226,7 @@ function step(real: number, xr?: XRFrame) {
   g.fx.update(dt);
   g.fx.flushShadows();
   g.ui.update(g.cast.headOf);
+  g.director.guide.update(dt);
   g.sfx.listen(g.camera);
   if (!hud.hidden) {
     if (hint.textContent !== p.hint) hint.textContent = p.hint;
@@ -234,7 +236,7 @@ function step(real: number, xr?: XRFrame) {
   p.input.flush();
 }
 
-if (params.has('debug')) Object.assign(window, { game: g, perf, stepGame: step, beginGame: begin, THREE, PEOPLE_BY_ID: Object.fromEntries(PEOPLE.map((p) => [p.id, p])) });
+if (params.has('debug')) Object.assign(window, { game: g, perf, stepGame: step, onContact, beginGame: begin, THREE, PEOPLE_BY_ID: Object.fromEntries(PEOPLE.map((p) => [p.id, p])) });
 
 boot().catch((e) => {
   console.error(e);

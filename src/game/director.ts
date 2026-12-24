@@ -1,21 +1,29 @@
 import * as THREE from 'three';
 import { g } from '../core/ctx';
 import { wrap } from '../core/ui';
-import { chance, clamp, lerp, pick, rand, shuffle } from '../core/util';
+import { chance, clamp, damp, lerp, pick, rand, shuffle } from '../core/util';
 import type { Character } from '../chars/character';
 import { CustomerBrain } from '../chars/customer';
 import type { Hand } from '../player/hand';
 import type { Item } from '../world/items';
 import { SPOT, TOP } from '../world/layout';
 import { Board, type Choice } from './board';
+import { Guide } from './guide';
 import { MONSTERS, type Monster, type MonsterId } from './monsters';
 import { NIGHTS, type Beat, type Night } from './nights';
-import { grade, newStats, RECIPES, type NightStats, type RecipeId } from './orders';
+import { grade, newStats, RECIPES, type NightStats, type RecipeId, type Remark } from './orders';
 import { byId, PEOPLE, type Person } from './people';
 import { better, load, store, type Save } from './save';
 
 type State = 'title' | 'call' | 'shift' | 'closing' | 'summary' | 'sandbox';
 const MAX_DOWNS = 3;
+
+/** What went wrong with an order, in plain words. The first that applies is shown. */
+const NOTES: Record<Remark, string> = { nothing: 'you served nothing', raw: 'the meat was raw', burnt: 'it was burnt', missing: 'something was missing', free: 'not everything was scanned', overcharged: 'something was scanned twice', weird: 'not what they ordered', slow: 'too slow', perfect: '', fine: '', fried: '' };
+/** What the player has shown they can do by getting an order right. */
+const SKILL: Record<RecipeId, string> = { burger: 'burger', cheeseburger: 'burger', works: 'burger', hotdog: 'hotdog', dogsauce: 'hotdog', fries: 'fries', coffee: 'drink', cola: 'drink', slush: 'drink' };
+const _f = new THREE.Vector3();
+const _p = new THREE.Vector3();
 
 /** Runs the shift: who turns up and when, the clock, money, story, menus and the sandbox. */
 export class Director {
@@ -26,6 +34,7 @@ export class Director {
   save: Save;
   night = 0;
   board = new Board();
+  guide = new Guide();
   private plan: Night = NIGHTS[0];
   private beat = 0;
   private gap = 0;
@@ -35,7 +44,8 @@ export class Director {
   private blackUntil = 0;
   private callLine = -1;
   private callT = 0;
-  private callSkipped = false;
+  /** The phone has left its cradle, so putting it back hangs up. */
+  private lifted = false;
   private phoneSpeaker = { bubbleAt: new THREE.Vector3(), name: 'DALE' };
   private incidentAt = 0;
   private incidentMin = -1;
@@ -52,6 +62,18 @@ export class Director {
 
   get playing() {
     return this.state === 'shift' || this.state === 'sandbox' || this.state === 'call' || this.state === 'closing';
+  }
+
+  get ringing() {
+    return this.state === 'call' && this.callLine < 0 && this.callT > 1;
+  }
+  /** This night has been finished before, so its phone call is old news. */
+  get heardBefore() {
+    return !!this.save.grades[this.night];
+  }
+  /** The lull after the clock sticks, with nobody about. */
+  get quiet() {
+    return this.state === 'shift' && this.oneam && !g.cast.customers.length && !g.cast.monsters.length;
   }
 
   // ---- Menus ----
@@ -119,7 +141,7 @@ export class Director {
     };
     const { at, yaw } = this.front();
     this.board.show(
-      (c, w, h) => this.sign(c, w, h, 'OPTIONS', [`Turning: ${s.snapTurn ? 'snap' : 'smooth'}`, `Comfort vignette: ${s.comfort ? 'on' : 'off'}`, `Height offset: ${s.height > 0 ? '+' : ''}${Math.round(s.height * 100)} cm`, `Volume: ${Math.round(s.volume * 100)}%`]),
+      (c, w, h) => this.sign(c, w, h, 'OPTIONS', [`Turning: ${s.snapTurn ? 'snap' : 'smooth'}`, `Comfort vignette: ${s.comfort ? 'on' : 'off'}`, `Height offset: ${s.height > 0 ? '+' : ''}${Math.round(s.height * 100)} cm`, `Volume: ${Math.round(s.volume * 100)}%`, `Pointing at the next job: ${{ auto: 'until you know it', always: 'always', off: 'never' }[s.guide]}`]),
       [
         { label: 'TURNING', act: () => ((s.snapTurn = !s.snapTurn), redo()) },
         { label: 'VIGNETTE', act: () => ((s.comfort = !s.comfort), redo()) },
@@ -127,6 +149,7 @@ export class Director {
         { label: 'SHORTER', act: () => ((s.height = Math.max(-0.3, s.height - 0.05)), redo()) },
         { label: 'LOUDER', act: () => ((s.volume = Math.min(1, s.volume + 0.1)), redo()) },
         { label: 'QUIETER', act: () => ((s.volume = Math.max(0, s.volume - 0.1)), redo()) },
+        { label: 'GUIDE', sub: s.guide, wide: true, act: () => ((s.guide = s.guide === 'auto' ? 'always' : s.guide === 'always' ? 'off' : 'auto'), redo()) },
         { label: 'BACK', color: '#ef6a3d', wide: true, act: back },
       ],
       at,
@@ -235,7 +258,7 @@ export class Director {
     this.state = 'call';
     this.callLine = -1;
     this.callT = 0;
-    this.callSkipped = false;
+    this.lifted = false;
     g.player.toSpawn();
     g.store.setClock('10:00 PM');
     g.ui.announce(`NIGHT ${n + 1}`, this.plan.title, 3.5);
@@ -255,23 +278,35 @@ export class Director {
     this.callT += dt;
     const phone = g.items.all.find((i) => i.def.id === 'phone');
     const at = phone?.pos ?? new THREE.Vector3(SPOT.phone.x, TOP + 0.1, SPOT.phone.z);
-    this.phoneSpeaker.bubbleAt.copy(at).y += 0.05;
+    if (this.callLine < 0) this.phoneSpeaker.bubbleAt.copy(at).y += 0.05;
+    else {
+      // Subtitles stay in front of the player, not at the ear the phone is against.
+      _f.copy(g.player.forward).setY(0).normalize();
+      _p.copy(g.player.head).addScaledVector(_f, 1.25).y -= 0.55;
+      const b = this.phoneSpeaker.bubbleAt;
+      if (b.distanceTo(_p) > 3) b.copy(_p);
+      else b.lerp(_p, damp(4, dt));
+    }
     if (this.callLine < 0) {
       g.sfx.ring(at);
-      if (this.callT > 2.5 && this.callT - dt <= 2.5) g.ui.announce('ANSWER THE PHONE', 'red phone, on your left', 5);
+      if (this.callT > 2.5 && this.callT - dt <= 2.5 && g.player.settings.guide === 'off') g.ui.announce('ANSWER THE PHONE', 'red phone, on your left', 5);
       if (phone?.held) {
         this.callLine = 0;
         this.callT = 0;
         this.speak(0);
-      } else if (this.callT > 26) this.openShop('He will call back. He always does.');
+      } else if (this.callT > 24) {
+        // Nobody misses the instructions.
+        this.callLine = 0;
+        this.callT = 0;
+        g.ui.announce('DALE IS ON SPEAKER', 'You did not do that.', 2.5);
+        this.speak(0);
+      }
       return;
     }
     const line = this.plan.call[this.callLine];
-    if (!phone?.held && !this.callSkipped) {
-      this.callSkipped = true;
-      this.openShop('You hung up on Dale.');
-      return;
-    }
+    const home = !phone || Math.hypot(phone.pos.x - SPOT.phone.x, phone.pos.y - TOP - 0.08, phone.pos.z - SPOT.phone.z) < 0.16;
+    if (!home) this.lifted = true;
+    else if (this.lifted && !phone?.held) return this.openShop('You hung up on Dale.');
     if (this.callT > 1.9 + line.length * 0.058) {
       this.callLine++;
       this.callT = 0;
@@ -403,12 +438,15 @@ export class Director {
     }
   }
   bell() {
+    if (this.state === 'call' && this.callLine >= 0) return this.openShop('You hung up on Dale.');
     const c = this.current;
     if (!c) {
       const sleeper = g.cast.active.find((x) => x.out && x.human);
       if (this.state === 'shift' && sleeper && chance(0.4)) g.ui.announce('NOBODY HERE', 'Well. Nobody conscious.', 2);
       return;
     }
+    const goods = c.order.products.length;
+    const ordered = c.order.food;
     const v = c.ring();
     if (!v) return;
     this.unqueue(c);
@@ -417,15 +455,24 @@ export class Director {
     this.stats.scoreSum += v.score;
     // Patience left on the table, wrong change, free goods: all of it is in the verdict already.
     this.stats.tips += v.tip;
-    if (v.score >= 95) g.ui.announce('PERFECT', `tip: $${v.tip.toFixed(2)}`, 1.8, '#7dffb0');
+    const tip = v.tip ? `tip: $${v.tip.toFixed(2)}` : 'no tip';
+    const why = v.remarks.map((r) => NOTES[r]).find(Boolean);
+    if (v.score >= 95) g.ui.announce('PERFECT', tip, 1.8, '#7dffb0');
+    else g.ui.announce(v.score >= 75 ? 'GOOD' : v.score >= 50 ? 'GOOD ENOUGH' : 'TERRIBLE', `${why ? `${why}, ` : ''}${tip}`, 2.6, v.score >= 50 ? '#ffe14f' : '#ff8a5a');
+    this.guide.learned('bell');
+    if (goods && !v.remarks.includes('free')) this.guide.learned('scan');
+    if (v.score >= 80) for (const id of ordered) this.guide.learned(SKILL[id]);
   }
   bank(value: number) {
     this.stats.pay += value;
+    this.guide.learned('cash');
     g.ui.announce(`+$${value.toFixed(2)}`, '', 1.1, '#7dffb0');
   }
   scanned() {}
   picked(_it: Item) {}
-  vaulted() {}
+  vaulted() {
+    this.guide.learned('vault');
+  }
   note(what: string) {
     this.lastIncident = what;
     this.incidentAt = g.time;
@@ -466,6 +513,8 @@ export class Director {
   }
   monsterOut(m: Monster, _c: Character) {
     if (m.id !== 'trench') this.stats.monstersOut++;
+    this.guide.learned('fight');
+    if (m.id === 'ghost' || m.id === 'copycat') this.guide.learned(m.id);
     if (m.id === 'boss') {
       for (const c of g.cast.monsters) c.hit(1, 99, { x: 0, y: 1, z: 0 }, 1, 'item');
       g.fx.slowmo = 1.6;

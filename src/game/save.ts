@@ -8,9 +8,11 @@ export interface Save {
   /** Creature types met, so introductions only happen once. */
   met: string[];
   best: number;
+  /** How often each job has been done properly, so the guide knows when to stop. */
+  known: Record<string, number>;
 }
 const KEY = '1am.save';
-export const blank = (): Save => ({ night: 0, grades: [], grudges: {}, met: [], best: 0 });
+export const blank = (): Save => ({ night: 0, grades: [], grudges: {}, met: [], best: 0, known: {} });
 
 /** Accepts anything and returns something valid. */
 export function parse(raw: string | null, nights: number): Save {
@@ -22,6 +24,7 @@ export function parse(raw: string | null, nights: number): Save {
     if (o.grudges && typeof o.grudges === 'object') for (const [k, v] of Object.entries(o.grudges)) if (typeof v === 'number') s.grudges[k] = v;
     if (Array.isArray(o.met)) s.met = o.met.filter((x): x is string => typeof x === 'string');
     if (typeof o.best === 'number') s.best = o.best;
+    if (o.known && typeof o.known === 'object') for (const [k, v] of Object.entries(o.known)) if (typeof v === 'number') s.known[k] = v;
   } catch {
     /* Unreadable save: start fresh. */
   }

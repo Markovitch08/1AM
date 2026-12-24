@@ -103,6 +103,8 @@ const FURN_COST: Record<FurnKind, number> = { gondola: 90, arcade: 400, atm: 650
 
 /** Heavy loose furniture: shove it, tip it, or put somebody through it. */
 export class Furn {
+  /** When it was last hit, blown or pulled about. Only then can it hurt whoever it meets. */
+  stirredAt = -9;
   broken = false;
   ent!: Ent;
   mesh: THREE.Mesh;
@@ -142,6 +144,7 @@ export class Furn {
   /** Shrugs off being brushed past, but a proper shove sends it over. */
   private loose = false;
   loosen(vel?: V3) {
+    this.stirredAt = g.time;
     if (this.broken || this.loose) return;
     this.loose = true;
     const b = this.ent.body;

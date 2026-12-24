@@ -51,6 +51,8 @@ export class Item {
   brought = false;
   /** Thrown at the player by this character; clears once it lands or is blocked. */
   hostile: object | null = null;
+  /** When somebody last bumped into it while it was lying about. What it does next is their own fault. */
+  nudgedAt = -9;
   born = g.time;
   gone = false;
   dirty = true;
@@ -82,6 +84,9 @@ interface Blob {
   on: boolean;
 }
 const BLOBS = 130;
+
+/** Out of the fryer and onto the clear bit of counter to its left, not onto the floor. */
+const hop = (p: V3): V3 => ({ x: (-0.12 - p.x) / 0.6 + rand(-0.06, 0.06), y: 2.6, z: (3.62 - p.z) / 0.6 });
 
 export class Items {
   all: Item[] = [];
@@ -167,6 +172,7 @@ export class Items {
 
   setHeld(it: Item, held: object | null) {
     it.held = held;
+    it.nudgedAt = -9;
     it.wake();
     const b = it.ent?.body;
     if (!b) return;
@@ -231,7 +237,7 @@ export class Items {
       if (b.stack.some((k) => k.def.base) || b.stack.length > 7) continue;
       if (b.def.base === 'dog' && it.def.id === 'patty') continue;
       const dy = it.pos.y - b.pos.y;
-      if (dy < -0.01 || dy > b.stackH + 0.13 || Math.hypot(it.pos.x - b.pos.x, it.pos.z - b.pos.z) > 0.075) continue;
+      if (dy < -0.01 || dy > b.stackH + 0.13 || Math.hypot(it.pos.x - b.pos.x, it.pos.z - b.pos.z) > 0.09) continue;
       _p.set(0, 1, 0).applyQuaternion(_q.setFromRotationMatrix(b.m));
       if (_p.y < 0.6) continue;
       this.attach(b, it);
@@ -301,7 +307,7 @@ export class Items {
     if (it.def.id === 'potato') {
       const p = it.pos.clone();
       this.remove(it);
-      const f = this.spawn('fries', { x: p.x, y: p.y + 0.12, z: p.z }, { vel: { x: rand(-0.3, 0.3), y: 2.6, z: -1.1 } });
+      const f = this.spawn('fries', { x: p.x, y: p.y + 0.12, z: p.z }, { vel: hop(p) });
       f.fried = true;
       return;
     }
@@ -311,7 +317,7 @@ export class Items {
       this.recolor(x);
     }
     it.wake();
-    it.ent?.body.setLinvel({ x: rand(-0.3, 0.3), y: 2.8, z: -1.1 }, true);
+    it.ent?.body.setLinvel(hop(it.pos), true);
   }
   explode(it: Item) {
     const p = it.pos.clone();

@@ -12,6 +12,8 @@ Built for Quest 3 and 3S in the headset's own browser. It also runs on a compute
 
 **Story** is seven nights. Your manager phones, customers arrive, the clock stops, and somebody in the queue is not a customer. Each night adds something: hot food, ghosts, the security monitor, blackouts, copycats, and the Regional Manager.
 
+A yellow marker points at the next thing to do, and slides to the edge of view when that is off to one side. It stops explaining a job once you have done it right twice, unless you get stuck. Set Options > Guide to `always` or `off` to change that. Ring the bell, or put the phone back, to cut the nightly call short.
+
 **Sandbox** never ends. It has a control board for summoning anything, changing gravity and repairing the store.
 
 | | VR | Mouse and keyboard |
@@ -72,6 +74,6 @@ New customers go in `src/game/people.ts`, monsters in `src/game/monsters.ts` and
 
 ## Credits
 
-The player's hands are ["Free Pack - VR Hands (Rigged)"](https://sketchfab.com/3d-models/free-pack-vr-hands-rigged-b3b8309e59c748e3956531c8f57dd233) by [PolyOne Studio](https://sketchfab.com/polyone), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: texture reduced to 1024 px, idle animation removed, finger poses made in code, cuffs added.
+The player's hands are ["Free Pack - VR Hands (Rigged)"](https://sketchfab.com/3d-models/free-pack-vr-hands-rigged-b3b8309e59c748e3956531c8f57dd233) by [PolyOne Studio](https://sketchfab.com/polyone), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: texture reduced to 1024 px, idle animation removed, finger poses made in code, arm trimmed at the wrist, sleeves added.
 
 Everything else, sound included, is generated in code. Uses [three.js](https://threejs.org), [Rapier](https://rapier.rs) and the Bungee, VT323 and Barlow Condensed fonts.

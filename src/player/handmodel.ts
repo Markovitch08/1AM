@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import url from '../assets/hands.glb?url';
-import { at, cyl, merge } from '../core/build';
+import { at, ball, cyl, merge } from '../core/build';
 import { matProp } from '../core/textures';
 import { clamp, damp } from '../core/util';
 
@@ -34,10 +34,14 @@ const _s = new THREE.Quaternion();
 const _v = new THREE.Vector3();
 const X = new THREE.Vector3(1, 0, 0);
 const Y = new THREE.Vector3(0, 1, 0);
+const BACK = new THREE.Vector3(0, 0, 1);
+const WRIST = new THREE.Vector3(0, 0.014, 0.072);
+const MAX_BEND = 0.75;
 
 /** One posable hand. Local space: palm at the origin, fingertips -Z, thumb +Y. */
 export class HandModel {
   readonly root = new THREE.Group();
+  private sleeve = new THREE.Group();
   private fingers: Joint[][] = [];
   private thumb: Joint[] = [];
   /** Hand bone orientation, which every first knuckle hangs off. */
@@ -102,8 +106,25 @@ export class HandModel {
     // Only now: the joints above were measured in the file's own space.
     holder.add(body);
     this.root.add(holder);
-    this.root.add(new THREE.Mesh(merge(at(cyl(0.043, 0.042, 0.045, 0xef6a3d, 14), 0, 0.011, 0.092, Math.PI / 2), at(cyl(0.036, 0.04, 0.1, 0x2c8f86, 14), 0, 0.009, 0.16, Math.PI / 2)), matProp));
+    this.sleeve.add(new THREE.Mesh(merge(at(ball(0.043, 0xef6a3d), 0, 0, 0), at(cyl(0.045, 0.043, 0.045, 0xef6a3d, 14), 0, 0, 0.022, Math.PI / 2), at(cyl(0.048, 0.04, 0.18, 0x2c8f86, 14), 0, 0, 0.125, Math.PI / 2)), matProp));
+    this.sleeve.position.copy(WRIST);
+    this.root.add(this.sleeve);
     this.pose(0, 0, 0, 1);
+
+    // Cut the arm off inside the cuff, so the stump cannot poke out when the wrist bends.
+    this.root.updateMatrixWorld(true);
+    skin.skeleton.update();
+    const deep = (i: number) => skin.getVertexPosition(i, _v).applyMatrix4(skin.matrixWorld).z > WRIST.z;
+    geo.setIndex(mine.filter((_, i) => !mine.slice(i - (i % 3), i - (i % 3) + 3).every(deep)));
+  }
+
+  /** Point the sleeve at the elbow (world space), as far as a wrist will bend. Call after `root` has been placed. */
+  reach(elbow: THREE.Vector3) {
+    _p.copy(this.root.quaternion).invert();
+    _v.copy(elbow).sub(this.root.position).applyQuaternion(_p).sub(WRIST).normalize();
+    _q.setFromUnitVectors(BACK, _v);
+    const bend = 2 * Math.acos(clamp(_q.w, -1, 1));
+    this.sleeve.quaternion.identity().slerp(_q, bend > MAX_BEND ? MAX_BEND / bend : 1);
   }
 
   /** Curl fingers: 0 relaxed, 1 shut. */

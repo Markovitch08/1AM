@@ -72,7 +72,7 @@ export class CustomerBrain implements Brain {
   private stopT = 0;
   private hits = 0;
   private idle = rand(8, 14);
-  private asked = 0;
+  asked = 0;
   private fuse = rand(13, 24);
   private slipT = rand(5, 9);
   private slipped = 0;

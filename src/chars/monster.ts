@@ -10,12 +10,14 @@ const _v = new THREE.Vector3();
 /** A creature that has stopped pretending. */
 export class MonsterBrain implements Brain {
   fight: Fight;
+  readonly kind: string;
   private t = 0;
   private roar = 0.9;
   private phaseT = rand(1, 2.5);
   private summoned = 0;
   private bangT = 0;
   constructor(readonly c: Character, readonly m: Monster) {
+    this.kind = m.id;
     c.goo = m.goo;
     this.fight = new Fight(c, {
       dmg: m.dmg,

@@ -22,6 +22,8 @@ export interface Brain {
   scanned?(): void;
   /** Out of health. Return true to refuse to go down as this character. */
   lastStand?(): boolean;
+  /** Which kind of creature this is, if it is one. */
+  readonly kind?: string;
 }
 
 export interface CharSpec {

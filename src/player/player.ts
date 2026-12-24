@@ -17,6 +17,8 @@ export interface Settings {
   comfort: boolean;
   height: number;
   volume: number;
+  /** The marker that points at the next job: until learned, all the time, or never. */
+  guide: 'auto' | 'always' | 'off';
 }
 
 /** Items whose trigger does something. */
@@ -33,7 +35,7 @@ export class Player {
   pos = new THREE.Vector3(SPAWN.x, 0, SPAWN.z);
   health = 100;
   down = 0;
-  settings: Settings = { snapTurn: true, comfort: true, height: 0, volume: 0.8 };
+  settings: Settings = { snapTurn: true, comfort: true, height: 0, volume: 0.8, guide: 'auto' };
   /** False while a menu owns the desktop mouse or a cutscene has control. */
   control = true;
   private hurtAt = -9;

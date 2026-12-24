@@ -15,6 +15,8 @@ export const GROUPS = {
   prop: grp(L.PROP, L.STATIC | L.PROP | L.FURN | L.HAND | L.HELD | L.CHARS),
   furn: grp(L.FURN, 0xffff),
   hand: grp(L.HAND, L.STATIC | L.PROP | L.FURN | L.DEBRIS | L.CHARS),
+  /** Just let something go: pass through it, and still hit people. */
+  handSoft: grp(L.HAND, L.STATIC | L.FURN | L.CHARS),
   held: grp(L.HELD, L.STATIC | L.PROP | L.FURN | L.DEBRIS | L.CHARS),
   debris: grp(L.DEBRIS, L.STATIC | L.FURN | L.HAND | L.HELD),
   char: (slot: number) => grp(charBit(slot), 0xffff & ~charBit(slot)),

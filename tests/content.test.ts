@@ -42,8 +42,10 @@ describe('save', () => {
   });
   it('clamps the unlocked night and round-trips', () => {
     expect(parse('{"night":99}', 7).night).toBe(6);
-    const s = { night: 3, grades: ['A', null, 'C'], grudges: { doug: 2 }, met: ['ghoul'], best: 41.5 };
+    const s = { night: 3, grades: ['A', null, 'C'], grudges: { doug: 2 }, met: ['ghoul'], best: 41.5, known: { scan: 2 } };
     expect(parse(JSON.stringify(s), 7)).toEqual(s);
+    // Saves from before the guide existed.
+    expect(parse('{"night":3}', 7).known).toEqual({});
   });
   it('keeps the better grade', () => {
     expect(better('A', 'B')).toBe('A');

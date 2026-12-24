@@ -4,6 +4,7 @@ import { velocityAt, type Ent } from '../core/physics';
 import { clamp, rand } from '../core/util';
 import type { Hand } from '../player/hand';
 import type { Item } from '../world/items';
+import type { Furn } from '../world/store';
 import type { Character } from './character';
 
 const _a = new THREE.Vector3();
@@ -17,8 +18,9 @@ export const itemDamage = (speed: number, mass: number, hurt = 1) => clamp((spee
 /** Every physical contact in the game comes through here and decides who gets hurt and what breaks. */
 export function onContact(a: Ent, b: Ent) {
   if (b.type === 'char' && a.type !== 'char') [a, b] = [b, a];
-  else if (b.type === 'hand' || (b.type === 'item' && a.type !== 'char' && a.type !== 'hand')) [a, b] = [b, a];
+  else if (a.type !== 'char' && (b.type === 'hand' || (b.type === 'item' && a.type !== 'hand'))) [a, b] = [b, a];
 
+  if (a.type === 'furn' && b.type === 'furn') a.ref.stirredAt = b.ref.stirredAt = Math.max(a.ref.stirredAt, b.ref.stirredAt);
   if (a.type === 'char') {
     const c = a.ref as Character;
     if (!c.alive) return;
@@ -41,7 +43,8 @@ export function onContact(a: Ent, b: Ent) {
       // The scenery coming to them.
       velocityAt(b, c.rig.pos[a.part], _a);
       const fall = _a.length();
-      if (fall > 1.6 && c.hit(a.part, clamp(fall * 7, 8, 30), _a.clone(), fall / 3, 'item')) {
+      // Only if somebody sent it: a loose shelf they brushed against is not an attack.
+      if (fall > 1.6 && g.time - (b.ref as Furn).stirredAt < 3 && c.hit(a.part, clamp(fall * 7, 8, 30), _a.clone(), fall / 3, 'item')) {
         c.knockDown(1.8);
         g.sfx.punch(c.rig.pos[a.part], 1);
         return;
@@ -80,6 +83,7 @@ export function onContact(a: Ent, b: Ent) {
       h.pulse(s / 7, 50);
     } else if (b.type === 'item') {
       (b.ref as Item).wake();
+      (b.ref as Item).nudgedAt = -9;
       h.pulse(s / 10, 25);
       g.sfx.clack(h.pos, s);
       if ((b.ref as Item).stack.length && s > 2.5) g.items.burst(b.ref, h.vel);
@@ -130,7 +134,9 @@ function wreck(it: Item, s: number, vel: THREE.Vector3) {
 function punch(c: Character, part: number, h: Hand) {
   if (h.grip || g.player.vaulting) return;
   const s = h.speed;
-  if (s < 1.3) return;
+  // Brushing past somebody's arm on the way to their shopping is not a punch.
+  const reaching = h.squeeze < 0.5 && c.human && c.stance !== 'fight';
+  if (s < (reaching ? 2.4 : 1.3)) return;
   _b.copy(h.vel).normalize();
   if (!c.hit(part, fistDamage(s), _b, s / 5.5, 'fist')) return;
   h.pulse(clamp(s / 6, 0.3, 1), 70);
@@ -148,7 +154,10 @@ function struck(c: Character, part: number, e: Ent) {
     const h = it.held as Hand;
     s = Math.max(s, h.speed ?? 0);
   }
-  if (s < 2) return;
+  // They walked into it, or knocked it with an elbow, and it bounced back: nobody attacked them.
+  if (it.held || it.hostile) it.nudgedAt = -9;
+  else if (s < 2) it.nudgedAt = g.time;
+  if (s < 2 || g.time - it.nudgedAt < 1.5) return;
   _b.copy(_a).normalize();
   // Something moving away from the body is not hitting it.
   if (_b.dot(_d.copy(p).sub(it.pos)) < -0.02) return;

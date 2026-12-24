@@ -321,6 +321,262 @@ export default [
     },
   },
   {
+    name: 'regress: nobody misses the instructions, and dropping the phone does not hang up',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = game.director;
+        const find = () => game.items.all.find((i) => i.def.id === 'phone');
+        d.startNight(0);
+        run(3);
+        const out = { pointsAt: d.guide.step?.text, near: Math.hypot(d.guide.step.at.x - find().pos.x, d.guide.step.at.z - find().pos.z) < 0.05 };
+        // Never answered: Dale talks anyway.
+        run(30, () => d.callLine >= 0);
+        out.unanswered = [d.state, d.callLine >= 0];
+        // Picked up, then dropped on the floor: still talking.
+        d.startNight(0);
+        run(3);
+        game.player.hands[0].holdItem(find(), true);
+        run(1);
+        find().ent.body.setTranslation({ x: -1, y: 1.2, z: 2.6 }, true);
+        game.player.hands[0].let();
+        run(2);
+        out.dropped = d.state;
+        // The bell skips the rest.
+        d.bell();
+        out.bell = d.state;
+        // Putting it back hangs up.
+        d.startNight(0);
+        run(3);
+        const home = find().pos.clone();
+        game.player.hands[0].holdItem(find(), true);
+        run(0.5);
+        find().ent.body.setTranslation({ x: -1, y: 1.4, z: 2.6 }, true);
+        run(0.1);
+        const lifted = d.lifted;
+        find().ent.body.setTranslation(home, true);
+        find().ent.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        game.player.hands[0].let();
+        run(0.4);
+        out.cradle = [lifted, d.state];
+        return out;
+      });
+      assert.deepEqual(r, { pointsAt: 'PICK UP THE PHONE', near: true, unanswered: ['call', true], dropped: 'call', bell: 'shift', cradle: [true, 'shift'] });
+    },
+  },
+  {
+    name: 'regress: one item waved over the scanner is one sale, two items are two',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        sandbox();
+        const pass = (it) => {
+          for (const x of [0.42, 0.0, 0.42, 0.0]) {
+            it.ent.body.setTranslation({ x, y: 1.05, z: 1.64 }, true);
+            it.ent.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+            run(0.4);
+          }
+        };
+        const a = item('chips', 0, 1.3, 1.64);
+        pass(a);
+        const one = game.stations.scans.length;
+        const b = item('chips', 0, 1.3, 1.64);
+        pass(b);
+        return [one, game.stations.scans.length];
+      });
+      assert.deepEqual(r, [1, 2]);
+    },
+  },
+  {
+    name: 'regress: nobody takes offence at being brushed past, or at what they bumped themselves',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = sandbox();
+        const b = d.visit(PEOPLE_BY_ID.doug, 0, []);
+        b.v.patienceMul = 50;
+        run(60, () => d.current === b && b.asked === 2);
+        const c = b.c;
+        const chest = () => c.rig.pos[1].clone();
+        const V = (x, y, z) => new THREE.Vector3(x, y, z);
+        // A box they walked into springs back at them.
+        const it = item('soup', c.pos.x, 1.2, c.pos.z + 0.6);
+        const bounce = (v) => {
+          it.ent.body.setTranslation(chest().add(V(0, 0, 0.35)), true);
+          it.ent.body.setLinvel(V(0, 0, v), true);
+        };
+        bounce(-1);
+        run(0.35);
+        bounce(-6);
+        run(0.3);
+        const own = b.hits;
+        // The same box, thrown at them, does count.
+        const h = game.player.hands[0];
+        h.holdItem(it, true);
+        h.let();
+        bounce(-8);
+        run(0.3);
+        const thrown = b.hits;
+        run(2);
+        // An open hand at reaching speed, then a fist at the same speed.
+        const swing = (squeeze, flip) => {
+          const n = b.hits;
+          h.squeeze = squeeze;
+          h.vel.set(0, 0, -1.9);
+          // Either way round: the physics engine does not promise an order.
+          const pair = [{ type: 'char', ref: c, part: 1 }, { type: 'hand', ref: h }];
+          onContact(...(flip ? pair.reverse() : pair));
+          return b.hits - n;
+        };
+        return { own, thrown, reach: swing(0), fist: swing(1), flipped: (run(0.5), swing(1, true)) };
+      });
+      assert.deepEqual(r, { own: 0, thrown: 1, reach: 0, fist: 1, flipped: 1 });
+    },
+  },
+  {
+    name: 'guide: warns about what is behind you, keeps quiet once you know, and can be turned off',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = sandbox();
+        const G = d.guide;
+        const out = {};
+        const m = game.cast.monster('ghoul', { x: 0, z: -1.5 });
+        stand(0, 0.2, 0);
+        run(0.4);
+        out.front = G.step?.text;
+        stand(0, 0.2, Math.PI);
+        run(0.3);
+        out.back = [G.step?.text, G.root.visible];
+        // The marker sits inside the view even though its target does not.
+        const v = G.root.position.clone().sub(game.player.head).normalize();
+        out.inView = v.dot(game.player.forward) > 0.85;
+        for (let n = 0; n < 60 && m.alive && !m.out; n++) punch(m, n % 2, 5), run(0.3);
+        out.beaten = d.save.known.fight;
+
+        const serve = () => {
+          stand(0, 2.72, 0);
+          const b = d.visit(PEOPLE_BY_ID.doug, 1, []);
+          b.v.patienceMul = 50;
+          run(60, () => d.current === b && b.asked === 2);
+          run(0.4);
+          return b;
+        };
+        d.save.known = {};
+        serve();
+        out.fresh = [G.step?.skill, G.root.visible];
+        d.save.known = { scan: 2, bell: 2 };
+        run(0.4);
+        out.known = G.root.visible;
+        // Stuck on it anyway: it speaks up.
+        out.nudge = run(25, () => G.root.visible) > 8;
+        game.player.settings.guide = 'off';
+        run(0.4);
+        out.off = G.root.visible;
+        return out;
+      });
+      assert.deepEqual(r, { front: 'HIT IT', back: ['BEHIND YOU', true], inView: true, beaten: 1, fresh: ['scan', true], known: false, nudge: true, off: false });
+    },
+  },
+  ...['burger', 'cheeseburger', 'works', 'hotdog', 'dogsauce', 'fries', 'coffee', 'cola', 'slush'].map((recipe) => ({
+    name: `guide: obeying the marker and nothing else makes ${recipe}`,
+    run: async (page) => {
+      const r = await page.evaluate((recipe) => {
+        const d = sandbox();
+        const p = game.player;
+        // Drive the hands the way controllers would, without needing a headset session.
+        p.input.xr = true;
+        p.input.read = () => {};
+        p.input.headP.set(0, 1.65, 0);
+        const [L, R] = p.input.hands;
+        for (const h of [L, R]) (h.tracked = true), h.p.set(0.3, 1.2, 0), h.q.identity();
+        const b = d.visit(PEOPLE_BY_ID.doug, 1, [recipe]);
+        b.v.patienceMul = 50;
+        run(60, () => d.current === b && b.asked === 2);
+        let verdict = null;
+        const ring = b.ring.bind(b);
+        b.ring = () => (verdict = ring() ?? verdict);
+        const V = (o) => new THREE.Vector3(o.x, o.y, o.z);
+        const hand = p.hands[1];
+        /** Walk within reach, then move the hand there at a human pace. */
+        const go = (to, speed = 1.8) => {
+          p.rig.position.set(Math.max(-1.75, Math.min(1.75, to.x)), 0, Math.max(2.2, Math.min(3.15, to.z)));
+          p.rig.updateMatrixWorld(true);
+          for (let i = 0; i < 400; i++) {
+            const l = p.rig.worldToLocal(V(to)).sub(R.p);
+            const n = l.length();
+            if (n < 0.004) break;
+            R.p.add(l.multiplyScalar(Math.min(1, speed / 72 / n)));
+            run(1 / 72);
+          }
+        };
+        const squeeze = (on) => {
+          R.gripDown = on && !R.grip;
+          R.grip = on;
+          run(1 / 72);
+          R.gripDown = false;
+        };
+        const log = [];
+        let same = 0;
+        for (let i = 0; i < 90 && !verdict; i++) {
+          run(0.3);
+          const s = d.guide.step;
+          if (!s) continue;
+          if (log.at(-1) !== s.text) log.push(s.text), (same = 0);
+          else if (++same > 25) break;
+          const t = s.text;
+          const at = V(s.at);
+          if (/^(GRAB|PICK|TAKE)/.test(t)) {
+            squeeze(false);
+            go(at.clone().add(V({ x: 0, y: 0.25, z: 0 })));
+            go(at.clone().add(V({ x: 0, y: 0.02, z: 0.04 })));
+            squeeze(true);
+            go(at.clone().add(V({ x: 0, y: 0.3, z: 0 })));
+          } else if (/^(PUT|STACK|DROP|MONEY)/.test(t)) {
+            const it = hand.grip.item;
+            // Centre what is in the hand over the spot, lower it, let go.
+            const aim = (y) => go(at.clone().add(V({ x: 0, y, z: 0 })).add(p.input.hands[1].p.clone().applyMatrix4(p.rig.matrixWorld)).sub(it.pos));
+            aim(0.25);
+            aim(0.25);
+            aim(t.startsWith('DROP') ? 0.12 : 0.075);
+            run(0.2);
+            squeeze(false);
+            run(0.3);
+            go(at.clone().add(V({ x: 0, y: 0.35, z: 0 })));
+          } else if (/^SWIPE/.test(t)) {
+            go(at.clone().add(V({ x: -0.3, y: 0.1, z: 0 })));
+            go(at.clone().add(V({ x: 0, y: 0.06, z: 0 })));
+            go(at.clone().add(V({ x: -0.35, y: 0.06, z: 0 })));
+            squeeze(false);
+          } else if (/^HOLD IT UNDER/.test(t)) {
+            const it = hand.grip.item;
+            go(at.clone().add(V({ x: -0.3, y: 0, z: 0 })).add(hand.pos).sub(it.pos));
+            go(at.clone().add(hand.pos).sub(it.pos));
+            go(at.clone().add(V({ x: 0, y: -0.02, z: 0 })).add(hand.pos).sub(it.pos));
+            squeeze(false);
+            go(at.clone().add(V({ x: -0.35, y: 0.2, z: 0 })));
+          } else if (/^(PRESS|HIT THE BELL)/.test(t)) {
+            const side = t.startsWith('PRESS') ? V({ x: -0.2, y: 0, z: 0 }) : V({ x: 0, y: 0.25, z: 0 });
+            go(at.clone().add(side));
+            go(at, 1);
+            go(at.clone().add(side));
+          } else if (/^TIP/.test(t)) {
+            // Upside down over the food, nozzle first.
+            go(at.clone().add(V({ x: 0, y: 0.4, z: 0 })));
+            R.q.setFromAxisAngle(V({ x: 1, y: 0, z: 0 }), Math.PI + Math.PI / 6);
+            run(0.3);
+            go(at.clone().add(V({ x: 0, y: 0.35, z: 0 })).add(V({ x: hand.pos.x - hand.grip.item.pos.x, y: 0, z: hand.pos.z - hand.grip.item.pos.z })));
+            R.trig = true;
+            run(0.8);
+            R.trig = false;
+            R.q.identity();
+            go(at.clone().add(V({ x: 0.4, y: 0.3, z: 0 })));
+            squeeze(false);
+          } else run(0.7);
+        }
+        return { score: verdict?.score ?? null, remarks: verdict?.remarks, log };
+      }, recipe);
+      assert(r.score >= 90, `${r.score} ${r.remarks}: ${r.log.join(' > ')}`);
+      return `${r.score}: ${r.log.length} steps`;
+    },
+  })),
+  {
     name: 'sandbox soak: ignore everyone, then seven busy minutes',
     run: async (page) => {
       const r = await page.evaluate(() => {
@@ -505,7 +761,15 @@ export default [
         await frames(4);
         log.phone = phone.held === p.hands[0];
         await until(() => g.director.callLine >= 0, 60);
+        // Fingers follow the controller's own aim instead of being cocked back from the wrist.
+        const aim = new THREE.Vector3(0, 0, -1).applyQuaternion(pad[1].quaternion).transformDirection(p.rig.matrixWorld);
+        log.cocked = Math.round((new THREE.Vector3(0, 0, -1).applyQuaternion(p.hands[1].quat).angleTo(aim) * 180) / Math.PI);
+
+        // Letting go only puts Dale on speaker. The bell cuts him off.
         button(0, 'squeeze', 0);
+        await frames(20);
+        log.speaker = g.director.state;
+        g.director.bell();
         log.opened = await until(() => g.director.state === 'shift', 60);
 
         // Somebody to hit.
@@ -588,6 +852,8 @@ export default [
       assert.deepEqual(r.tracked, [true, true]);
       assert.equal(r.clockedIn, 'call');
       assert(r.phone, 'phone in hand');
+      assert(r.cocked < 25, `fingers ${r.cocked} degrees off the controller's aim`);
+      assert.equal(r.speaker, 'call');
       assert(r.opened, 'hanging up opens the shop');
       assert(r.punched, 'controller swing hurt them');
       assert.equal(r.grabbed, 'char');

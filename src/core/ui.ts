@@ -80,6 +80,8 @@ export class Ui {
     b.who = who;
     b.born = g.time;
     b.until = g.time + secs;
+    // Phone subtitles float in front of the player: the hand holding the phone must not cover them.
+    b.panel.mesh.material.depthTest = !('bubbleAt' in who);
     const [bg, fg] = mood === 'angry' ? ['#ffde59', '#7a1206'] : mood === 'wrong' ? ['#12161a', '#8dffb0'] : ['#fffdf4', '#1b2328'];
     b.panel.draw((c) => {
       let size = 40;
@@ -159,6 +161,7 @@ export class Ui {
   private f = new THREE.Vector3();
   update(headOf: (who: object, out: THREE.Vector3) => boolean) {
     const cam = g.player.head;
+    const look = Math.asin(clamp(g.player.forward.y, -1, 1));
     for (const b of this.bubbles) {
       const m = b.panel.mesh;
       if (!b.who || g.time > b.until || !headOf(b.who, this.v)) {
@@ -174,6 +177,17 @@ export class Ui {
       const k = clamp(d / 2.2, 0.8, 2.1) * clamp((g.time - b.born) * 9, 0.1, 1);
       m.scale.setScalar(k);
       m.position.y += (k - 1) * 0.16;
+      // Looking down at the counter must not hide what is being said: slide it down and beside the speaker's head.
+      const flat = Math.hypot(m.position.x - cam.x, m.position.z - cam.z);
+      const top = cam.y + flat * Math.tan(clamp(look + 0.3, -1, 1));
+      const drop = m.position.y - top;
+      if (drop > 0) {
+        // Whichever side of them is nearer the middle of the view.
+        const f = g.player.forward;
+        const lean = ((cam.z - m.position.z) * f.x - (cam.x - m.position.x) * f.z) / (flat || 1);
+        const side = ((lean < -0.1 ? -1 : 1) * clamp(drop / 0.35, 0, 1) * 0.62 * k) / (flat || 1);
+        m.position.set(m.position.x + (cam.z - m.position.z) * side, top, m.position.z - (cam.x - m.position.x) * side);
+      }
       m.rotation.y = Math.atan2(cam.x - m.position.x, cam.z - m.position.z);
     }
     const bm = this.banner.mesh;
@@ -181,7 +195,8 @@ export class Ui {
     if (bm.visible) {
       this.f.copy(g.player.forward).setY(0).normalize();
       this.v.copy(cam).addScaledVector(this.f, 1.7);
-      this.v.y = cam.y + 0.62;
+      // High in view wherever they are looking.
+      this.v.y = cam.y + 1.7 * Math.tan(clamp(look + 0.36, -0.25, 0.36));
       if (g.time - this.bannerBorn < g.dt * 2) bm.position.copy(this.v);
       else bm.position.lerp(this.v, 0.06);
       bm.rotation.y = Math.atan2(cam.x - bm.position.x, cam.z - bm.position.z);
