@@ -1474,8 +1474,20 @@ export default [
           peak = Math.max(peak, game.physics.world.bodies.len());
           return false;
         };
-        // Ignored customers have to give up by themselves. The most patient one waits about 210 seconds.
-        const gaveUp = run(300, () => watch() || [...seen].some((c) => c.human && c.brain.phase === 'leave'));
+        // Ignored customers have to give up by themselves. The most patient one waits about 210 seconds from when they
+        // are asked at the counter, and impostors ahead of them can hold up the line for a while before that.
+        const asked = new Map();
+        let waited = 0;
+        const gaveUp = run(600, (t) => {
+          watch();
+          for (const c of seen) {
+            if (!c.human) continue;
+            if (c.brain.asked === 2 && !asked.has(c)) asked.set(c, t);
+            if (asked.has(c)) waited = Math.max(waited, t - asked.get(c));
+            if (c.brain.phase === 'leave') return true;
+          }
+          return waited > 240;
+        });
         const idle = seen.size;
         // Now do the job: ring people up, and see off anything that is not a person.
         let next = 0;
@@ -1488,9 +1500,10 @@ export default [
           if (m) m.hit(1, 30, { x: 0, y: 0.1, z: -1 }, 1, 'item');
           return false;
         });
-        return { idle, gaveUp, busy: seen.size - idle, served: d.stats.served, peak, bad: sane() };
+        return { idle, gaveUp, waited, busy: seen.size - idle, served: d.stats.served, peak, bad: sane() };
       });
       assert(r.gaveUp > 0, 'nobody walked out');
+      assert(r.waited <= 240, `somebody was still waiting after ${r.waited} seconds at the counter`);
       assert(r.busy >= 12, `only ${r.busy} visitors in seven busy minutes`);
       assert(r.served >= 8, `only served ${r.served}`);
       assert(r.peak < 700, `${r.peak} bodies`);
