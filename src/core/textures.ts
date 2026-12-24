@@ -317,10 +317,8 @@ export function makeAtlas() {
     fill(c, '#1b3d3a', 0, 118, S, 10);
     c.globalAlpha = 0.16;
     for (let i = 0; i < 46; i++) fill(c, i % 3 ? '#2a1c08' : '#fff', (i * 53) % S, (i * 37) % S, 1 + (i % 5), 1 + (i % 3));
-    // Damp coming down from the ceiling.
-    for (let i = 0; i < 15; i++) fill(c, '#4a3510', (i * 31) % S, 0, 2 + (i % 4), 9 + ((i * 17) % 40));
     c.globalAlpha = 1;
-    for (const [x, y, w, h] of [[12, 78, 9, 5], [18, 82, 6, 7], [97, 92, 13, 4], [101, 96, 6, 9], [58, 110, 17, 5], [70, 20, 7, 4]]) {
+    for (const [x, y, w, h] of [[97, 92, 13, 4], [101, 96, 6, 9]]) {
       fill(c, '#7d745a', x - 1, y - 1, w + 2, h + 2);
       fill(c, '#a59a7c', x, y, w, h);
     }
@@ -380,12 +378,12 @@ export function floorTexture(x0: number, z0: number, w: number, d: number, block
         c.fillStyle = 'rgba(14,9,3,.5)';
         c.fillRect(x * t, y * t, t, 1);
         c.fillRect(x * t, y * t, 1, t);
-        if (rnd(k + 5) > 0.93) {
+        if (rnd(k + 5) > 0.975) {
           // A corner has gone, and there is something black underneath.
           c.fillStyle = '#1d1812';
           c.fillRect(x * t + 1, y * t + 1, 5 + n * 9, 4 + rnd(k + 6) * 6);
           c.fillRect(x * t + 1, y * t + 1, 3 + n * 4, 8 + rnd(k + 7) * 8);
-        } else if (rnd(k + 8) > 0.88) {
+        } else if (rnd(k + 8) > 0.93) {
           c.fillStyle = 'rgba(16,11,6,.7)';
           let cx = x * t + rnd(k + 9) * t;
           for (let q = 0; q < t; q++) c.fillRect((cx += (rnd(k + q * 3) - 0.5) * 2.4), y * t + q, 1, 1);
@@ -397,14 +395,14 @@ export function floorTexture(x0: number, z0: number, w: number, d: number, block
       c.fillRect(rnd(i) * w * px, rnd(i + 900) * d * px, 1 + (i % 11), 1 + (i % 3));
     }
     for (let i = 0; i < 60; i++) disc(c, rnd(i + 50) * w * px, rnd(i + 75) * d * px, 1 + (i % 3), 'rgba(20,16,14,.7)');
-    for (let i = 0; i < 17; i++) {
+    for (let i = 0; i < 8; i++) {
       const [x, y, r] = [rnd(i + 11) * w * px, rnd(i + 37) * d * px, 12 + rnd(i + 71) * 26];
       for (let q = 0; q < 6; q++) disc(c, x + (rnd(i * 7 + q) - 0.5) * r * 1.3, y + (rnd(i * 5 + q) - 0.5) * r, r * (0.4 + rnd(i + q) * 0.5), i % 3 ? 'rgba(50,28,8,.13)' : 'rgba(10,20,14,.15)');
     }
     // The way everybody walks: door to till.
     const path = c.createLinearGradient((0 - x0 - 1.1) * px, 0, (0 - x0 + 1.1) * px, 0);
     path.addColorStop(0, 'rgba(20,12,4,0)');
-    path.addColorStop(0.5, 'rgba(20,12,4,.34)');
+    path.addColorStop(0.5, 'rgba(20,12,4,.2)');
     path.addColorStop(1, 'rgba(20,12,4,0)');
     c.fillStyle = path;
     c.fillRect((0 - x0 - 1.1) * px, 0, 2.2 * px, (1.3 - z0) * px);
@@ -426,7 +424,7 @@ export const ceilingTexture = () => {
     for (let i = 0; i < 700; i++) fill(c, ['#7a7863', '#9c9a84', '#5f5d4c'][i % 3], (i * 41.3) % 256, (i * 73.7) % 256, 2, 2);
     // Something is leaking up there.
     for (const [x, y, r] of [[60, 74, 38], [206, 196, 15]]) {
-      disc(c, x, y, r, 'rgba(74,48,12,.3)', r * 0.7);
+      disc(c, x, y, r, 'rgba(74,48,12,.16)', r * 0.7);
       disc(c, x + 2, y - 2, r * 0.84, 'rgba(141,132,96,.45)', r * 0.56);
     }
     for (const k of [0, 128]) {

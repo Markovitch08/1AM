@@ -20,6 +20,7 @@ export class MonsterBrain implements Brain {
     const t = g.director.tune;
     this.kind = m.id;
     c.goo = m.goo;
+    c.heft = m.heft;
     this.fight = new Fight(c, {
       dmg: m.dmg,
       moves: m.moves,
@@ -29,7 +30,7 @@ export class MonsterBrain implements Brain {
       throws: m.throws,
       feint: m.id === 'gremlin' ? 0 : t.feint,
       flanks: true,
-      skill: m.brawler ? t.brawl : 0,
+      skill: m.brawl * t.brawl,
       psychic: m.id === 'ghost' || m.id === 'boss',
       taunts: () => pick(m.lines),
       onStrike: m.id === 'boss' ? () => this.quake() : undefined,
@@ -136,7 +137,11 @@ export class MonsterBrain implements Brain {
 
   hurt(_d: number, _s: HitSource) {
     const { c } = this;
-    this.fight.drop();
+    // Shrugged off mid-swing, it carries on with what it was doing.
+    if (!c.busy) {
+      this.fight.drop();
+      this.fight.answer(0.3);
+    }
     if (this.roar > 0) this.roar = 0;
     if (chance(0.35)) g.sfx.growl(c.pos, c.pitch * 1.6);
   }
@@ -145,6 +150,9 @@ export class MonsterBrain implements Brain {
     g.sfx.clack(c.rig.pos[1], 7, true);
     g.fx.emit('spark', c.rig.pos[1], 7, 0xffffff, 2.4);
     this.fight.blocked();
+  }
+  loose() {
+    this.fight.answer(0.15);
   }
   grabbed() {
     this.fight.drop();

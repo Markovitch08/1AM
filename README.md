@@ -39,7 +39,8 @@ Things worth knowing:
 - Impostors have glowing eyes on the security monitor. The red button locks the front door.
 - The scan gun exposes an impostor, and pays a bonus for a convincing one. Real customers lose patience when you scan them.
 - Ghosts can only be hit while they glow. Copycats only move when you are not looking.
-- Walls, windows and shelves break if you put somebody through them. Dale has insurance: it hardly touches your grade and never your pay.
+- Monsters finish a swing even if you hit them, and wrench free if you hold on too long. Wear one down first, then throw it.
+- Walls, windows and shelves break if you throw somebody hard enough. Dale has insurance: it hardly touches your grade and never your pay.
 - Cash you put in the drawer is yours to keep. Spend it on bats and worse under **Weapons**, on the title and end-of-night boards. What you buy hangs on the wall behind the counter for good.
 - Hit the radio to change the station.
 - Doors open: pull the microwave or the double cupboard by the handle, shove them shut with a palm. On a flat screen, click them.

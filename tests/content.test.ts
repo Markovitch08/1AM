@@ -34,8 +34,8 @@ describe('nights', () => {
 describe('difficulty', () => {
   const nights = Array.from({ length: LAST + 1 }, (_, n) => n);
   it('covers every night', () => expect(NIGHTS).toHaveLength(LAST + 1));
-  it('leaves the first normal night alone', () => {
-    expect(tuning(0, false)).toMatchObject({ walkIns: 0, sly: 0, vault: 1, cooldown: 1, feint: 0, brawl: 0, pack: 0, extra: 0, robbed: 0, dmg: 1 });
+  it('goes easy on the first normal night', () => {
+    expect(tuning(0, false)).toMatchObject({ walkIns: 0, sly: 0, vault: 1, cooldown: 1, feint: 0, brawl: 0.3, pack: 0, extra: 0, robbed: 0, dmg: 1 });
   });
   it.each([false, true])('never gets easier from one night to the next (hard: %s)', (hard) => {
     for (const n of nights.slice(1)) {

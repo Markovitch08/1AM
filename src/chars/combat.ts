@@ -12,8 +12,22 @@ const _b = new THREE.Vector3();
 const _d = new THREE.Vector3();
 
 /** Swing damage for a fist moving at `speed` m/s. */
-export const fistDamage = (speed: number) => clamp(3 + (speed - 1.3) * 4.2, 0, 24);
-export const itemDamage = (speed: number, mass: number, hurt = 1) => clamp((speed - 1.6) * 3.1 * Math.sqrt(mass) * hurt, 0, 42);
+export const fistDamage = (speed: number) => clamp(3 + (speed - 1.3) * 2.8, 0, 15);
+export const itemDamage = (speed: number, mass: number, hurt = 1) => clamp((speed - 1.6) * 1.6 * Math.sqrt(mass) * hurt, 0, 30);
+
+/** A fist or a weapon rattles against a body several times on its way past. Only the best of those counts. */
+const swings = new WeakMap<object, { c: Character; t: number; dmg: number }>();
+function swing(by: object, c: Character, dmg: number, secs: number): number {
+  const was = swings.get(by);
+  if (was && was.c === c && g.time - was.t < secs) {
+    const more = dmg - was.dmg;
+    if (more < 3) return 0;
+    was.dmg = dmg;
+    return more;
+  }
+  swings.set(by, { c, t: g.time, dmg });
+  return dmg;
+}
 
 /** Every physical contact in the game comes through here and decides who gets hurt and what breaks. */
 export function onContact(a: Ent, b: Ent) {
@@ -140,7 +154,8 @@ function punch(c: Character, part: number, h: Hand) {
   const reaching = h.squeeze < 0.5 && c.human && c.stance !== 'fight';
   if (s < (reaching ? 2.4 : 1.3)) return;
   _b.copy(h.vel).normalize();
-  if (!c.hit(part, fistDamage(s), _b, s / 5.5, 'fist')) return;
+  const dmg = swing(h, c, fistDamage(s), 0.22);
+  if (!dmg || !c.hit(part, dmg, _b, s / 5.5, 'fist')) return;
   h.pulse(clamp(s / 6, 0.3, 1), 70);
   g.sfx.punch(c.rig.pos[part], s / 5.5);
 }
@@ -163,9 +178,10 @@ function struck(c: Character, part: number, e: Ent) {
   _b.copy(_a).normalize();
   // Something moving away from the body is not hitting it.
   if (_b.dot(_d.copy(p).sub(it.pos)) < -0.02) return;
-  const dmg = itemDamage(s, it.def.mass, it.def.hurt);
+  let dmg = itemDamage(s, it.def.mass, it.def.hurt);
   // A loo roll rolling off a shelf is not an assault.
   if (dmg < 1.6 && !it.held) return;
+  if (it.held && !(dmg = swing(it, c, dmg, 0.4))) return;
   if (c.hit(part, dmg, _b, (s / 7) * clamp(Math.sqrt(it.def.mass) * (it.def.hurt ?? 1), 0.25, 1.5), it.notTheirFault ? 'world' : 'item')) {
     if (it.def.metal) g.sfx.metal(p, 0.7);
     g.sfx.punch(p, clamp((s / 8) * (it.def.hurt ?? 0.7), 0.2, 1.3));

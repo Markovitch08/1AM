@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GRIME, GRIME_BANDS, GRIME_FRAGMENT, GRIME_FRAGMENT_HEAD, GRIME_VERTEX, GRIME_VERTEX_HEAD } from './grime';
+import { FILTH, GRIME, GRIME_BANDS, GRIME_FRAGMENT, GRIME_FRAGMENT_HEAD, GRIME_VERTEX, GRIME_VERTEX_HEAD } from './grime';
 import { COOLER, COUNTERS, GONDOLAS, LAMPS, TOP } from './layout';
 
 /**
@@ -145,6 +145,7 @@ const uniforms = {
   lvInv: { value: new THREE.Vector3(1 / SIZE[0], 1 / SIZE[1], 1 / SIZE[2]) },
   lvGlow: { value: glow },
   gMap: GRIME,
+  gFilth: FILTH,
 };
 
 export function initLight() {

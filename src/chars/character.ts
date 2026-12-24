@@ -20,6 +20,8 @@ export interface Brain {
   grabbed(): void;
   /** Took a punch on the arms instead of the face. */
   blocked?(): void;
+  /** Back on its feet, or out of the player's hands. */
+  loose?(): void;
   sauced?(id: string): void;
   scanned?(): void;
   /** Out of health. Return true to refuse to go down as this character. */
@@ -65,6 +67,12 @@ export class Character {
   face: V3 | null = null;
   walkMul = 1;
   thrownAt = -9;
+  /** How hard it is to move, 0 to 1. People have none; monsters stay on their feet and finish their swings. */
+  heft = 0;
+  /** Until when it will not be put on the floor again by blows alone. */
+  private steadyUntil = -9;
+  private heldFor = 0;
+  private freedAt = -9;
   lastHurt = -9;
   /** Ignore the world's pose drive while the player has hold of it. */
   private held = 0;
@@ -212,9 +220,9 @@ export class Character {
     if (head) dmg *= 1.45;
     const p = this.rig.pos[part];
     // Arms up covers the head and nothing else, and a proper haymaker goes through it.
-    const blocked = this.act === 'guard' && src === 'fist' && part >= P.HEAD && part <= P.LAR && power < 0.95;
+    const blocked = this.act === 'guard' && part >= P.HEAD && part <= P.LAR && ((src === 'fist' && power < 0.95) || (src === 'item' && this.heft > 0 && power < 1.7));
     if (blocked) {
-      dmg *= 0.3;
+      dmg *= src === 'fist' ? 0.3 : 0.45;
       power *= 0.35;
     }
     const strong = clamp(power, 0.1, 1.6);
@@ -223,13 +231,13 @@ export class Character {
     const m = this.rig.muscle;
     for (let i = 0; i < m.length; i++) {
       const link = i === part ? 1 : i === 0 || part === 0 ? 0.6 : 0.25;
-      m[i] = Math.min(m[i], 1 - clamp(strong * link, 0, 0.92));
+      m[i] = Math.min(m[i], 1 - clamp(strong * link * (1 - this.heft * 0.65), 0, 0.92));
     }
     _v.set(dir.x, dir.y, dir.z).normalize();
     if (src !== 'world' && src !== 'heat') {
       const b = this.rig.bodies[part];
       const lv = b.linvel();
-      const k = strong * (this.standing ? 3.4 : 4.6);
+      const k = strong * (this.standing ? 3.4 * (1 - this.heft * 0.85) : 4.6 * (1 - this.heft * 0.4));
       b.setLinvel({ x: lv.x + _v.x * k, y: lv.y + _v.y * k + strong * 0.6, z: lv.z + _v.z * k }, true);
       const t = this.rig.bodies[0];
       const tv = t.linvel();
@@ -254,9 +262,11 @@ export class Character {
       this.knockOut(_v, strong);
       return true;
     }
-    const tough = this.maxHp * 0.42 + 6;
-    if (this.stun > tough || src === 'blast' || (src === 'world' && dmg > 7)) this.knockDown(1.3 + rand(0.7));
-    else if (this.act !== 'vault') this.act = strong > 0.45 ? 'none' : this.act;
+    const tough = this.maxHp * (0.42 + this.heft * 0.35) + 6;
+    // Too far into the swing to be talked out of it by anything but a haymaker.
+    const committed = this.heft > 0 && !!STRIKE[this.act] && (this.act === 'lunge' || this.actK > 0.28 || strong < 0.45 + this.heft) && strong < 0.9 + this.heft * 1.5;
+    if ((this.stun > tough && g.time > this.steadyUntil) || src === 'blast' || (src === 'world' && dmg > 7)) this.knockDown(1.3 + rand(0.7));
+    else if (this.act !== 'vault' && !committed) this.act = strong > 0.45 ? 'none' : this.act;
     if (blocked) this.brain.blocked?.();
     else this.brain.hurt(dmg, src, part);
     return true;
@@ -266,7 +276,7 @@ export class Character {
   knockDown(secs: number) {
     if (this.out) return;
     this.body = 'down';
-    this.downT = Math.max(this.downT, secs);
+    this.downT = Math.max(this.downT, secs * (1 - this.heft * 0.45));
     this.stun = 0;
     this.act = 'none';
     this.hop = null;
@@ -288,7 +298,7 @@ export class Character {
     this.rig.push(_v);
     for (let i = 0; i < 10; i++) this.rig.muscle[i] = Math.max(0.2, this.rig.muscle[i] - k * 0.09);
     this.wobble = Math.min(1, this.wobble + k * 0.05);
-    this.stun += k * 1.6;
+    this.stun += k * 1.6 * (1 - this.heft * 0.5);
     if (this.stun > this.maxHp * 0.5) this.knockDown(1.4);
   }
   sauced(id: string) {
@@ -297,6 +307,8 @@ export class Character {
 
   grabbedBy(_h: Hand, part: number) {
     const fresh = this.held <= 0;
+    // Grabbing it again straight after it got loose does not start the clock again.
+    if (fresh) this.heldFor = g.time - this.freedAt < 3 ? this.grip * 0.6 : 0;
     this.held = 0.12;
     const m = this.rig.muscle;
     for (let i = 0; i < m.length; i++) m[i] = Math.min(m[i], i === part ? 0 : 0.16);
@@ -309,12 +321,25 @@ export class Character {
     this.downT = Math.max(this.downT, 0.6);
     if (fresh && !this.out) this.brain.grabbed();
   }
+  /** Seconds one of them can be held before it wrenches free. */
+  private get grip() {
+    return 2.6 - this.heft * 1.8;
+  }
+  private wrench() {
+    this.freedAt = g.time;
+    for (const h of g.player.hands) if (h.grip?.t === 'char' && h.grip.char === this) h.let(_w.set(0, 0, 0));
+    this.held = 0;
+    this.downT = 0.1;
+    this.steadyUntil = g.time + 3;
+    g.sfx.growl(this.pos, this.pitch * 1.3);
+    this.brain.loose?.();
+  }
   letGo(v: THREE.Vector3 | null) {
     this.held = 0;
     // The body may already be gone: popped, or swept up between nights.
     if (!v || !this.alive || !this.rig.live) return;
     // Thrown: the whole body leaves with the hand, with cartoon strength behind it.
-    const k = clamp(v.length() * 1.75, 0, 13.5);
+    const k = clamp(v.length() * 1.75, 0, 13.5) * (1 - this.heft * 0.45);
     _v.copy(v).setLength(k);
     _v.y = _v.y * 0.7 + 1.5;
     this.rig.setVel(_v);
@@ -329,6 +354,8 @@ export class Character {
   update(dt: number) {
     const torso = this.rig.pos[0];
     this.held -= dt;
+    // Beaten half to death, it no longer has the strength.
+    if (this.held > 0 && this.heft > 0 && !this.out && this.hp > this.maxHp * 0.35 && (this.heldFor += dt) > this.grip) this.wrench();
     this.hurtT -= dt;
     this.talkT -= dt;
     this.stun = Math.max(0, this.stun - dt * 7);
@@ -367,7 +394,11 @@ export class Character {
 
     if (this.body === 'rising') {
       this.rise += dt / 0.9;
-      if (this.rise >= 1) this.body = 'up';
+      if (this.rise >= 1) {
+        this.body = 'up';
+        if (this.heft > 0) this.steadyUntil = Math.max(this.steadyUntil, g.time + 2.5);
+        this.brain.loose?.();
+      }
     } else this.brain.think(dt);
     if (!this.rig.live) return;
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FILTH } from './grime';
 import { g } from '../core/ctx';
 import { at, ball, box, cyl, merge } from '../core/build';
 import { GROUPS, RAPIER, type Ent } from '../core/physics';
@@ -16,6 +17,7 @@ export class WallPanel {
   broken = false;
   ent: Ent;
   private dents = 0;
+  private dentedAt = -9;
   constructor(
     readonly kind: 'wall' | 'glass',
     readonly pos: THREE.Vector3,
@@ -42,15 +44,21 @@ export class WallPanel {
   /** `power` is roughly mass times speed. Returns true if this blow broke it. */
   impact(power: number, vel: V3): boolean {
     if (this.broken) return false;
-    const limit = this.kind === 'glass' ? 1.6 : 9;
+    // A wall wants a whole body, thrown hard. Fists and bats only knock dust out of it.
+    const glass = this.kind === 'glass';
+    const limit = glass ? 3.2 : 21;
     if (power > limit) {
       this.smash(vel);
       return true;
     }
-    if (power > limit * 0.35 && ++this.dents >= 4) {
+    // One bump is one dent, however many times it rattles.
+    if (power < limit * (glass ? 0.5 : 0.6) || g.time - this.dentedAt < 0.25) return false;
+    this.dentedAt = g.time;
+    if (++this.dents >= (glass ? 3 : 5)) {
       this.smash(vel);
       return true;
     }
+    if (!glass) g.fx.emit('dust', this.pos, 8, 0xc9c4b0, 1.4);
     return false;
   }
   smash(vel: V3) {
@@ -806,13 +814,14 @@ export class Store {
       if (Math.random() < 0.1) g.sfx.buzz({ x: 0, y: 2.8, z: 0 });
     }
     const w = this.creepNow;
+    FILTH.value = w;
     const d = this.dawn;
     // A little light from nowhere so nothing is ever pure black. The baked lamps do the rest.
     this.hemi.intensity = lerp(0.16, 0.42 - w * 0.16, k) + d * 1.1;
     this.hemi.color.copy(this.cA.setHex(0xcfe6e0)).lerp(this.cB.setHex(0x7fb4a0), w).lerp(this.cB.setHex(0xffc79a), d * 0.6);
     this.sun.intensity = lerp(0.03, 0.45 - w * 0.3, k) + d * 0.9;
     this.sun.color.copy(this.cA.setHex(0xfff2d8)).lerp(this.cB.setHex(0xa8e0b8), w);
-    glow[0].setHex(0xf6dfa2).lerp(this.cB.setHex(0x8fd89a), w * 0.85).multiplyScalar(lerp(0.02, 5.2 - w * 3.5, k));
+    glow[0].setHex(0xfceac0).lerp(this.cB.setHex(0x8fd89a), w * 0.85).multiplyScalar(lerp(0.02, 5.2 - w * 3.5, k));
     glow[1].setHex(0x7fd4ff).multiplyScalar(lerp(0.9, 4.2 + w * 1.6, k));
     glow[2].setHex(0xff2f4e).multiplyScalar(lerp(1.6, 2.2, k) + w * 2.5);
     // The kitchen keeps an emergency light.

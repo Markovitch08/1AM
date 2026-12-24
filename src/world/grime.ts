@@ -7,6 +7,8 @@ import * as THREE from 'three';
  * the surface rather than the screen, so it stays put when a head or a box moves and both eyes agree on where it is.
  */
 export const GRIME = { value: null as THREE.DataTexture | null };
+/** How much of it shows, 0 to 1. The shop is merely neglected until one o'clock. */
+export const FILTH = { value: 0 };
 const N = 128;
 
 /** Smooth noise that repeats every `cells` cells. */
@@ -70,6 +72,7 @@ export const GRIME_VERTEX = /* glsl */ `
   vGn = normal;`;
 export const GRIME_FRAGMENT_HEAD = /* glsl */ `
 uniform sampler2D gMap;
+uniform float gFilth;
 varying vec3 vGp;
 varying vec3 vGn;
 float gGrit = 0.5;`;
@@ -87,9 +90,10 @@ export const GRIME_FRAGMENT = /* glsl */ `
     float dirt = smoothstep(0.46, 0.74, near.r * 0.55 + far.r * 0.5 + low * 0.2);
     float drip = flat_ ? 0.0 : near.b * 0.7 + far.b * 0.5;
     vec3 c = diffuseColor.rgb;
-    c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 0.86) * vec3(0.9, 0.86, 0.76);
-    c *= 1.0 - GRIME * dirt * vec3(0.66, 0.74, 0.86);
-    c *= 1.0 - GRIME * min(1.0, drip) * vec3(0.4, 0.56, 0.74);
+    float much = GRIME * mix(0.3, 1.1, gFilth);
+    c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, mix(0.95, 0.8, gFilth)) * mix(vec3(0.97, 0.95, 0.9), vec3(0.9, 0.86, 0.76), gFilth);
+    c *= 1.0 - much * dirt * vec3(0.66, 0.74, 0.86);
+    c *= 1.0 - much * min(1.0, drip) * vec3(0.4, 0.56, 0.74);
     c *= 0.92 + 0.14 * near.g;
     diffuseColor.rgb = c;
   }`;

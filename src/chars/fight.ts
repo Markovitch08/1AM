@@ -30,6 +30,7 @@ export interface FightStyle {
 /** What follows what. Every string starts slowly enough to see coming. */
 const STRINGS: Act[][] = [['jab', 'hook'], ['jab', 'gut'], ['hook', 'backhand'], ['gut', 'hook'], ['jab', 'hook', 'slam'], ['hook', 'backhand', 'gut']];
 const FOLLOW = 0.72;
+const TALL = 1.06;
 
 const _v = new THREE.Vector3();
 
@@ -103,22 +104,24 @@ export class Fight {
     // The rest of a string comes straight after, as long as the last one was not stopped and they are still there.
     if (this.string.length && c.actK > 0.74 && STRIKE[c.acting]) {
       if (d < c.reach + 0.35 && !pl.vaulting) {
-        c.play(this.string.shift()!, 1.2);
+        c.play(this.string.shift()!, 1.2 + skill * 0.1);
         this.follow = true;
         Fight.nextTurn = Math.max(Fight.nextTurn, g.time + g.director.tune.turns);
         this.cd = Math.max(this.cd, s.cooldown);
       } else this.string = [];
     }
-    if (skill > 0 && this.cd <= 0 && turn && !c.busy && !pl.vaulting && mine === theirs && d > c.reach + 0.2 && d < 2.1 && c.rig.dims.s > 0.7 && chance(dt * 1.6 * skill)) {
+    // Hanging back from a bat only gets you hit by a bat.
+    const armed = pl.hands.some((h) => h.grip?.t === 'item' && (h.grip.item.def.hurt ?? 0) > 1.3);
+    if (skill > 0 && this.cd <= 0 && turn && !c.busy && !pl.vaulting && mine === theirs && d > c.reach + 0.2 && d < 2.1 && c.rig.dims.s > 0.7 && chance(dt * (armed ? 14 : 1.6) * skill)) {
       c.play('lunge');
       this.follow = false;
       Fight.nextTurn = g.time + g.director.tune.turns;
-      this.cd = s.cooldown * rand(1.1, 1.6);
+      this.cd = s.cooldown * (armed ? rand(0.8, 1.1) : rand(1.1, 1.6));
     }
     if (d < c.reach + 0.12 && this.cd <= 0 && turn && !c.busy && !pl.vaulting) {
       this.string = skill > 0 && chance(0.25 + skill * 0.6) ? this.plan(skill) : [];
       this.follow = false;
-      c.play(this.string.shift() ?? (skill > 0 && this.high() && chance(skill) ? 'gut' : pick(s.moves)), this.counter ? 1.25 : 1);
+      c.play(this.string.shift() ?? (skill > 0 && this.high() && chance(skill) ? 'gut' : pick(s.moves)), (this.counter ? 1.25 : 1) + skill * 0.12);
       this.counter = false;
       if (s.dmg >= 6) Fight.nextTurn = g.time + g.director.tune.turns;
       this.cd = s.cooldown * rand(0.85, 1.4);
@@ -148,7 +151,7 @@ export class Fight {
           this.side *= -1;
         }
         c.strafe = true;
-        const out = c.reach + 0.1 + skill * 0.25;
+        const out = armed ? c.reach + 0.05 : c.reach + 0.1 + skill * 0.25;
         const b = a + this.side * 0.45;
         c.goTo({ x: pl.pos.x + Math.sin(b) * out, z: pl.pos.z + Math.cos(b) * out });
         return;
@@ -256,7 +259,9 @@ export class Fight {
   private plan(skill: number): Act[] {
     const low = this.high();
     const fit = STRINGS.filter((x) => (x.length < 3 || skill > 0.6) && (x[0] === 'gut') === low);
-    return [...pick(low && chance(0.35) ? STRINGS.slice(0, 4) : fit)];
+    const string = pick(low && chance(0.35) ? STRINGS.slice(0, 4) : fit);
+    // The big ones' backhand goes clean over a person's head.
+    return string.map((a) => (a === 'backhand' && this.c.rig.dims.s > TALL ? 'hook' : a));
   }
 
   /** Watch the player's fists, and do something about it. */
@@ -270,13 +275,19 @@ export class Fight {
       _v.copy(head).sub(h.pos);
       const d = _v.length();
       const closing = h.vel.dot(_v) / (d || 1);
-      if (closing < 1.8 || d > 1 || d / closing > 0.3) continue;
+      // Whatever is in the hand gets there before the hand does.
+      const long = h.grip?.t === 'item' && (h.grip.item.def.hurt ?? 0) > 1.3 ? 0.75 : 0;
+      if (closing < 1.8 || d > 1 + long || (d - long) / closing > 0.3) continue;
       // One reaction per flurry: the second punch, or the one to the stomach, gets there.
-      this.coverT = rand(1.3, 2.4) - skill * 0.5;
-      if (!chance(0.2 + skill * 0.45)) return;
+      this.coverT = rand(1.1, 2.1) - skill * 0.5;
+      if (!chance(0.27 + skill * 0.45)) return;
       c.play(chance(0.6) ? 'guard' : 'sway');
       return;
     }
+  }
+  /** Hurt, or just up off the floor: hit back rather than stand there. */
+  answer(soon: number) {
+    if (chance(0.35 + (this.s.skill ?? 0) * 0.6)) this.cd = Math.min(this.cd, soon);
   }
   /** It caught one on the arms, and would like to give it back. */
   blocked() {

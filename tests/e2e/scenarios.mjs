@@ -1108,12 +1108,133 @@ export default [
     },
   },
   {
+    name: 'brawl: monsters take a hit, finish the swing, and wrench free',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const out = {};
+        const F = { x: 0, y: 0, z: -1 };
+        const fresh = (id) => {
+          sandbox();
+          stand(0, 2.72, 0);
+          const m = game.cast.monster(id, { x: 0, z: -2 });
+          run(1.2);
+          m.brain.think = () => {};
+          m.goTo(null);
+          run(0.3);
+          return m;
+        };
+        // A good punch in the middle of its swing does not call the swing off. On a person it does.
+        const m = fresh('ghoul');
+        m.play('hook');
+        run(0.4);
+        m.hit(0, 15, F, 0.8, 'fist');
+        out.swings = m.acting;
+        const chad = game.director.visit(PEOPLE_BY_ID.chad, 0, []).c;
+        run(0.2);
+        chad.brain.think = () => {};
+        chad.play('hook');
+        run(0.4);
+        chad.hit(0, 15, F, 0.8, 'fist');
+        out.person = chad.acting;
+        // A bat to the head hurts and moves it, but does not floor it.
+        const bat = fresh('ghoul');
+        const at = bat.pos.clone();
+        bat.hit(1, 24, F, 1.4, 'item');
+        run(0.5);
+        out.batted = [bat.body, bat.pos.distanceTo(at)];
+        // One swing that rattles against it three times is one swing.
+        const one = fresh('ghoul');
+        const it = item('bat', 0, 1.2, -1.4);
+        const h = game.player.hands[1];
+        h.holdItem(it, true);
+        const strike = () => {
+          it.ent.pv.set(0, 0, -6);
+          h.vel.set(0, 0, -6);
+          onContact(it.ent, one.rig.ents[0]);
+        };
+        run(0.1);
+        const hp = one.hp;
+        it.pos.copy(one.rig.pos[0]).z += 0.3;
+        strike();
+        const first = hp - one.hp;
+        run(0.15);
+        it.pos.copy(one.rig.pos[0]).z += 0.3;
+        strike();
+        out.rattle = [first, hp - one.hp];
+        h.let();
+        // Held: it gets loose, unless it is nearly finished.
+        const grab = (id, hurt) => {
+          const c = fresh(id);
+          c.hp *= hurt;
+          const hand = game.player.hands[0];
+          let free = false;
+          c.brain.loose = () => (free = true);
+          for (let t = 0; t < 4; t += 1 / 72) {
+            // Nobody is squeezing a controller here, so take hold afresh every frame.
+            c.grabbedBy(hand, 0);
+            run(1 / 72);
+            if (free) return t;
+          }
+          return 99;
+        };
+        out.held = [grab('ghoul', 1), grab('boss', 1), grab('ghoul', 0.2), grab('gremlin', 1)];
+        out.bad = sane();
+        return out;
+      });
+      assert.equal(r.swings, 'hook');
+      assert.equal(r.person, 'none');
+      assert.equal(r.batted[0], 'up');
+      assert(r.batted[1] < 0.6, `sent ${r.batted[1]} m`);
+      assert(r.rattle[0] > 8 && r.rattle[1] < r.rattle[0] * 1.1, `rattle ${r.rattle}`);
+      const [ghoul, boss, weak, small] = r.held;
+      assert(ghoul > 0.8 && ghoul < 2.2 && boss < ghoul && weak === 99 && small === 99, `held ${r.held}`);
+      assert.equal(r.bad, '');
+      return JSON.stringify(r);
+    },
+  },
+  {
+    name: 'walls: stand up to fists, bats and a gentle toss, not to a body thrown hard',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        sandbox();
+        const wall = game.store.walls.find((w) => w.kind === 'wall' && Math.abs(w.pos.z - 1.2) < 1.2 && w.pos.x > 4);
+        const out = {};
+        const h = game.player.hands[1];
+        for (let i = 0; i < 25; i++) {
+          h.vel.set(6, 0, 0);
+          h.speed = 6;
+          onContact(h.ent, wall.ent);
+          run(0.3);
+        }
+        out.fists = wall.broken;
+        const toss = (v) => {
+          const c = game.cast.monster('ghoul', { x: 4, z: wall.pos.z });
+          c.brain.think = () => {};
+          run(0.3);
+          const n = game.store.walls.filter((w) => w.broken).length;
+          c.letGo(new THREE.Vector3(v, 0.5, 0));
+          run(1.2);
+          const broke = game.store.walls.filter((w) => w.broken).length - n;
+          c.poof(0);
+          game.cast.clear();
+          return broke;
+        };
+        out.gentle = toss(3);
+        out.hard = toss(9);
+        return out;
+      });
+      assert.equal(r.fists, false);
+      assert.equal(r.gentle, 0);
+      assert(r.hard > 0, 'a hard throw still goes through');
+    },
+  },
+  {
     name: 'brawl: every swing, on every body, reaches somebody who stands still for it',
     run: async (page) => {
       const r = await page.evaluate(() => {
         const missed = [];
         const near = { ghoul: 1.08, long: 1.16, boss: 1.02, trench: 0.87, gremlin: 0.57, ghost: 0.93 };
-        for (const [id, acts] of [['ghoul', ['jab', 'hook', 'gut', 'slam', 'backhand']], ['long', ['jab', 'hook', 'slam']], ['boss', ['jab', 'hook', 'slam']], ['trench', ['jab', 'hook']], ['gremlin', ['jab', 'slam']], ['ghost', ['jab', 'slam']]]) {
+        for (const [id, acts] of [['ghoul', ['jab', 'hook', 'gut', 'slam', 'backhand']], ['long', ['jab', 'hook', 'slam', 'gut']], ['boss', ['jab', 'hook', 'slam', 'gut']], ['trench', ['jab', 'hook', 'slam', 'gut', 'backhand']], ['gremlin', ['jab', 'slam']], ['ghost', ['jab', 'slam']]]) {
           sandbox();
           stand(0, -2, 0);
           game.player.hands.forEach((h) => (h.squeeze = 0));
@@ -1138,6 +1259,12 @@ export default [
             m.poof(0);
             run(0.2);
           }
+        }
+        // The two whose backhand would go over the top never try one.
+        for (const id of ['long', 'boss']) {
+          const m = game.cast.monster(id, { x: 0, z: -4 });
+          for (let i = 0; i < 80; i++) if (m.brain.fight.plan(1).includes('backhand')) missed.push(`${id} would backhand`);
+          m.poof(0);
         }
         return missed;
       });
