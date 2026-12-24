@@ -71,6 +71,9 @@ export class Character {
   private path: Pt[] = [];
   private goal: Pt | null = null;
   private repath = 0;
+  /** Where it last got somewhere, and how long it has been trying to walk since. */
+  private mark: Pt = { x: 0, z: 0 };
+  private jam = 0;
   private walked = rand(9);
   private speedNow = 0;
   private act: Act = 'none';
@@ -423,6 +426,20 @@ export class Character {
     if (this.body === 'up' && (d > 0.75 || Math.abs(t.y - e.y) > 0.6)) this.knockDown(1.1);
   }
 
+  /** Fallen shelves count as floor when finding a way, so when one is propped across the only gap: over the top. */
+  private scramble() {
+    let to: Pt = this.pos;
+    let left = 1.5;
+    for (const n of this.path) {
+      const d = Math.hypot(n.x - to.x, n.z - to.z);
+      const k = Math.min(1, left / (d || 1));
+      to = { x: to.x + (n.x - to.x) * k, z: to.z + (n.z - to.z) * k };
+      if ((left -= d) <= 0) break;
+    }
+    this.jam = 0;
+    this.jump({ x: to.x, z: to.z });
+  }
+
   private travel(dt: number) {
     if (this.hop) {
       const h = this.hop;
@@ -475,6 +492,10 @@ export class Character {
         this.pos.z = s.z;
       }
     }
+    if (want < 0.3 || !this.near(this.mark, 0.45)) {
+      this.mark = { x: this.pos.x, z: this.pos.z };
+      this.jam = 0;
+    } else if ((this.jam += dt) > 2.2 && g.store.fallenNear(this.pos)) return this.scramble();
     this.speedNow += (want - this.speedNow) * damp(7, dt);
     // Personal space.
     for (const c of g.cast.active) {

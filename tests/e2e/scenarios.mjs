@@ -591,6 +591,34 @@ export default [
     },
   },
   {
+    name: 'regress: a shelf propped across the only way through gets climbed over',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const out = [];
+        for (const who of ['marcus', 'gertrude']) {
+          const d = sandbox();
+          const b = d.visit(PEOPLE_BY_ID[who], 1, []);
+          run(60, () => b.phase === 'browse');
+          b.stand = { x: 2.5, z: -1.6 };
+          // Knocked over in a fight, and come to rest leaning on the counter.
+          const f = game.store.furn.filter((x) => x.kind === 'gondola').sort((p, q) => Math.hypot(p.rect.x - 1.9, p.rect.z + 0.1) - Math.hypot(q.rect.x - 1.9, q.rect.z + 0.1))[0];
+          f.loosen();
+          const up = new THREE.Vector3(-0.62, 0.69, -0.37).normalize();
+          const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+          f.ent.body.setTranslation(new THREE.Vector3(2.47, 0.38, 0.23), true);
+          f.ent.body.setRotation(q, true);
+          f.ent.body.lockTranslations(true, true);
+          f.ent.body.lockRotations(true, true);
+          out.push(run(40, () => b.asked > 0) > 0);
+          f.ent.body.lockTranslations(false, true);
+          f.ent.body.lockRotations(false, true);
+        }
+        return out;
+      });
+      assert.deepEqual(r, [true, true]);
+    },
+  },
+  {
     name: 'difficulty: the title switches to hard, remembers it, and being flattened costs money',
     run: async (page) => {
       const r = await page.evaluate(() => {

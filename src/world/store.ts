@@ -727,6 +727,14 @@ export class Store {
     });
   }
 
+  /** Is there a toppled shelf or machine within reach? */
+  fallenNear(p: { x: number; z: number }) {
+    return this.furn.some((f) => {
+      if (f.broken || f.standing()) return false;
+      const t = f.ent.body.translation();
+      return Math.hypot(t.x - p.x, t.z - p.z) < 2.2;
+    });
+  }
   setClock(s: string) {
     if (s === this.clockText) return;
     this.clockText = s;
