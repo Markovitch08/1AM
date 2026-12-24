@@ -7,7 +7,11 @@ export interface Box {
 }
 export const GAP = 0.03;
 
-export const overlaps = (p: Box, q: Box, gap = 0) => Math.abs(p.a - q.a) < p.w + q.w + gap && Math.abs(p.y - q.y) < p.h + q.h + gap;
+/** Seen from above or below, the corners of a flat panel reach nearer eye level than its middle does. */
+const top = (b: Box) => (b.y + b.h < 0 ? (b.y + b.h) * Math.cos(b.w) : b.y + b.h);
+const bottom = (b: Box) => (b.y - b.h > 0 ? (b.y - b.h) * Math.cos(b.w) : b.y - b.h);
+
+export const overlaps = (p: Box, q: Box, gap = 0) => Math.abs(p.a - q.a) < p.w + q.w + gap && top(p) > bottom(q) - gap && top(q) > bottom(p) - gap;
 
 /**
  * The nearest place to `b` that is clear of everything in `taken`. Prefers to stay inside `view`, and close to `was`
@@ -19,9 +23,10 @@ export function arrange(b: Box, taken: Box[], view: Box, was: { a: number; y: nu
   const ys = [b.y];
   for (const t of taken) {
     const w = t.w + b.w + GAP * 1.01;
-    const h = t.h + b.h + GAP * 1.01;
+    const under = bottom(t) - GAP * 1.01;
+    const over = top(t) + GAP * 1.01;
     as.push(t.a - w, t.a + w);
-    ys.push(t.y - h, t.y + h);
+    ys.push((under < 0 ? under / Math.cos(b.w) : under) - b.h, (over > 0 ? over / Math.cos(b.w) : over) + b.h);
   }
   let best: { a: number; y: number } | null = null;
   let cost = Infinity;

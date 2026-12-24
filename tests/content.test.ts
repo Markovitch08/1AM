@@ -70,6 +70,25 @@ describe('labels', () => {
     // Full up: better to wait than to cover somebody.
     expect(arrange(b(0, 0), [{ a: 0, y: 0, w: 2, h: 2 }], view, null)).toBeNull();
   });
+  it('keeps flat panels apart right into their corners, however high or low they are seen', () => {
+    let seed = 1;
+    const rand = (lo: number, hi: number) => lo + ((seed = (seed * 16807) % 2147483647) / 2147483647) * (hi - lo);
+    const wide = { a: 0, y: 0, w: 3, h: 3 };
+    let close = 0;
+    for (let i = 0; i < 4000; i++) {
+      const p = { a: 0, y: rand(-1, 1), w: rand(0.1, 0.6), h: rand(0.03, 0.25) };
+      const q = { a: rand(-0.4, 0.4), y: p.y + rand(-0.3, 0.3), w: rand(0.1, 0.6), h: rand(0.03, 0.25) };
+      const at = { ...q, ...arrange(q, [p], wide, null)! };
+      // How high the edge of a flat panel really appears, this far round from its middle.
+      const edge = (b: typeof p, up: number, a: number) => (b.y + up * b.h) * Math.cos(a - b.a);
+      let gap = Infinity;
+      for (let a = Math.max(p.a - p.w, at.a - at.w); a <= Math.min(p.a + p.w, at.a + at.w); a += 0.01) gap = Math.min(gap, Math.max(edge(p, -1, a) - edge(at, 1, a), edge(at, -1, a) - edge(p, 1, a)));
+      expect(gap).toBeGreaterThan(0);
+      if (gap < 0.05) close++;
+    }
+    // It has to have been a squeeze for this to mean anything.
+    expect(close).toBeGreaterThan(500);
+  });
 });
 
 describe('cast', () => {
