@@ -3,6 +3,9 @@ export interface Save {
   /** Highest night unlocked, 0-based. */
   night: number;
   grades: (string | null)[];
+  /** Hard mode: whether it is on, and its own report card. */
+  hard: boolean;
+  hardGrades: (string | null)[];
   /** How many times each regular has been knocked out. They remember. */
   grudges: Record<string, number>;
   /** Creature types met, so introductions only happen once. */
@@ -12,7 +15,7 @@ export interface Save {
   known: Record<string, number>;
 }
 const KEY = '1am.save';
-export const blank = (): Save => ({ night: 0, grades: [], grudges: {}, met: [], best: 0, known: {} });
+export const blank = (): Save => ({ night: 0, grades: [], hard: false, hardGrades: [], grudges: {}, met: [], best: 0, known: {} });
 
 /** Accepts anything and returns something valid. */
 export function parse(raw: string | null, nights: number): Save {
@@ -20,7 +23,11 @@ export function parse(raw: string | null, nights: number): Save {
   try {
     const o = JSON.parse(raw ?? '{}') as Partial<Save>;
     if (typeof o.night === 'number' && Number.isFinite(o.night)) s.night = Math.max(0, Math.min(nights - 1, Math.floor(o.night)));
-    if (Array.isArray(o.grades)) s.grades = o.grades.slice(0, nights).map((x) => (typeof x === 'string' ? x : null));
+    for (const k of ['grades', 'hardGrades'] as const) {
+      const list = o[k];
+      if (Array.isArray(list)) s[k] = list.slice(0, nights).map((x) => (typeof x === 'string' ? x : null));
+    }
+    s.hard = o.hard === true;
     if (o.grudges && typeof o.grudges === 'object') for (const [k, v] of Object.entries(o.grudges)) if (typeof v === 'number') s.grudges[k] = v;
     if (Array.isArray(o.met)) s.met = o.met.filter((x): x is string => typeof x === 'string');
     if (typeof o.best === 'number') s.best = o.best;

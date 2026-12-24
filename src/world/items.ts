@@ -51,6 +51,8 @@ export class Item {
   brought = false;
   /** Thrown at the player by this character; clears once it lands or is blocked. */
   hostile: object | null = null;
+  /** Last sent flying by somebody other than the player, bounces included. */
+  notTheirFault = false;
   /** When somebody last bumped into it while it was lying about. What it does next is their own fault. */
   nudgedAt = -9;
   born = g.time;
@@ -173,6 +175,7 @@ export class Items {
   setHeld(it: Item, held: object | null) {
     it.held = held;
     it.nudgedAt = -9;
+    it.notTheirFault = false;
     it.wake();
     const b = it.ent?.body;
     if (!b) return;

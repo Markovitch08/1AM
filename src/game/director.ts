@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { g } from '../core/ctx';
 import { wrap } from '../core/ui';
-import { chance, clamp, damp, lerp, pick, rand, shuffle } from '../core/util';
+import { chance, clamp, damp, lerp, pick, rand } from '../core/util';
 import type { Character } from '../chars/character';
 import { CustomerBrain } from '../chars/customer';
 import type { Hand } from '../player/hand';
@@ -12,11 +12,11 @@ import { Guide } from './guide';
 import { MONSTERS, type Monster, type MonsterId } from './monsters';
 import { NIGHTS, type Beat, type Night } from './nights';
 import { grade, newStats, RECIPES, type NightStats, type RecipeId, type Remark } from './orders';
-import { byId, PEOPLE, type Person } from './people';
+import { LAST, tuning, type Tuning } from './difficulty';
+import { byId, PEOPLE, STRANGERS, type Person } from './people';
 import { better, load, store, type Save } from './save';
 
 type State = 'title' | 'call' | 'shift' | 'closing' | 'summary' | 'sandbox';
-const MAX_DOWNS = 3;
 
 /** What went wrong with an order, in plain words. The first that applies is shown. */
 const NOTES: Record<Remark, string> = { nothing: 'you served nothing', raw: 'the meat was raw', burnt: 'it was burnt', missing: 'something was missing', free: 'not everything was scanned', overcharged: 'something was scanned twice', weird: 'not what they ordered', slow: 'too slow', perfect: '', fine: '', fried: '' };
@@ -52,6 +52,13 @@ export class Director {
   private lastIncident = 'opening day';
   private koTonight = new Set<string>();
   private closingT = 0;
+  /** How hard everything is right now. */
+  tune: Tuning = tuning(0, false);
+  /** Strangers seen tonight, extra customers still to come mid-fight, and seconds until the next arrival in one. */
+  private seen = new Set<string>();
+  private walkIns = 0;
+  private rushT = 0;
+  private rushed = false;
   // Sandbox dials.
   private box = { customers: true, monsters: true, moon: false, slow: false, big: false, heat: 0 };
 
@@ -69,11 +76,16 @@ export class Director {
   }
   /** This night has been finished before, so its phone call is old news. */
   get heardBefore() {
-    return !!this.save.grades[this.night];
+    return !!(this.save.grades[this.night] || this.save.hardGrades[this.night]);
   }
   /** The lull after the clock sticks, with nobody about. */
   get quiet() {
     return this.state === 'shift' && this.oneam && !g.cast.customers.length && !g.cast.monsters.length;
+  }
+
+  /** Report card for the difficulty being played. */
+  private get grades() {
+    return this.save.hard ? this.save.hardGrades : this.save.grades;
   }
 
   // ---- Menus ----
@@ -118,13 +130,15 @@ export class Director {
   }
   private titleBoard() {
     const n = this.night;
-    const gr = this.save.grades[n];
+    const gr = this.grades[n];
+    const hard = this.save.hard;
     const cont: Choice[] = [
       { label: `NIGHT ${n + 1}`, sub: NIGHTS[n].title + (gr ? `  (best: ${gr})` : ''), color: '#ef6a3d', wide: true, act: () => this.startNight(n) },
       { label: '<', sub: 'earlier night', off: n === 0, act: () => this.pickNight(n - 1) },
       { label: '>', sub: 'later night', off: n >= this.save.night, act: () => this.pickNight(n + 1) },
       { label: 'SANDBOX', sub: 'endless, no rules', color: '#c2376e', act: () => this.startSandbox() },
       { label: 'OPTIONS', act: () => this.options(() => this.titleBoard()) },
+      { label: hard ? 'HARD' : 'NORMAL', sub: hard ? 'rushed, outnumbered, lied to' : 'hit to make it hard', color: hard ? '#c3202b' : '#1d5f5a', wide: true, act: () => ((this.save.hard = !hard), store(this.save), this.titleBoard()) },
     ];
     const { at, yaw } = this.front();
     this.board.show((c, w, h) => this.sign(c, w, h, '1AM MART', ['Night clerk wanted. No experience needed.', g.player.input.xr ? 'Punch a button to clock in.' : 'Click a button to clock in.']), cont, at, yaw);
@@ -169,7 +183,7 @@ export class Director {
     this.paused = true;
     const { at, yaw } = this.front();
     this.board.show(
-      (c, w, h) => this.sign(c, w, h, 'ON A BREAK', [`Night ${this.night + 1}: ${this.plan.title}`, `Earned so far: $${(this.stats.pay + this.stats.tips).toFixed(2)}`, 'Time is stopped. More than usual.']),
+      (c, w, h) => this.sign(c, w, h, 'ON A BREAK', [`Night ${this.night + 1}: ${this.plan.title}${this.save.hard ? ' (hard)' : ''}`, `Earned so far: $${(this.stats.pay + this.stats.tips).toFixed(2)}`, 'Time is stopped. More than usual.']),
       [
         { label: 'BACK TO WORK', color: '#ef6a3d', wide: true, act: () => this.closeMenu() },
         { label: 'OPTIONS', act: () => this.options(() => this.pauseBoard()) },
@@ -241,6 +255,8 @@ export class Director {
     this.oneam = false;
     this.blackUntil = 0;
     this.koTonight.clear();
+    this.seen.clear();
+    this.rushed = false;
     this.incidentAt = g.time;
     this.box = { customers: true, monsters: true, moon: false, slow: false, big: false, heat: 0 };
     this.dials();
@@ -255,18 +271,22 @@ export class Director {
     this.reset();
     this.night = n;
     this.plan = NIGHTS[n];
+    this.tune = tuning(n, this.save.hard);
+    this.walkIns = this.tune.walkIns;
+    this.rushT = this.tune.rush[0];
     this.state = 'call';
     this.callLine = -1;
     this.callT = 0;
     this.lifted = false;
     g.player.toSpawn();
     g.store.setClock('10:00 PM');
-    g.ui.announce(`NIGHT ${n + 1}`, this.plan.title, 3.5);
+    g.ui.announce(`NIGHT ${n + 1}`, this.plan.title + (this.save.hard ? ' (HARD)' : ''), 3.5);
     g.sfx.jingle(true);
   }
   startSandbox() {
     this.reset();
     this.state = 'sandbox';
+    this.tune = tuning(0, this.save.hard);
     g.player.toSpawn();
     g.store.setClock('LATE');
     g.ui.announce('SANDBOX', g.player.input.xr ? 'Y button opens the control board' : 'M opens the control board', 4.5, '#ff7ab8');
@@ -332,6 +352,9 @@ export class Director {
     const living = g.cast.customers.length;
     const hostile = g.cast.monsters.length;
     const beats = this.plan.beats;
+    if (hostile) this.rush(dt, living);
+    // The first one is already on their way when it starts.
+    else this.rushT = Math.min(this.rushT, 2);
     if (this.beat >= beats.length) {
       if (!living && !hostile) {
         this.closingT += dt;
@@ -356,6 +379,39 @@ export class Director {
     this.beat++;
     this.gap = rand(4, 8);
   }
+  /** Nobody stops needing milk because there is a fight on. */
+  private rush(dt: number, living: number) {
+    const t = this.tune;
+    if (!t.walkIns || (this.rushT -= dt) > 0) return;
+    if (living >= 2 || g.cast.active.filter((c) => !c.out).length >= (g.lowPower ? 5 : 7)) return;
+    const b = this.plan.beats[this.beat];
+    if (b?.t === 'person') {
+      this.play(b);
+      this.beat++;
+    } else if (this.walkIns > 0) {
+      this.walkIns--;
+      const p = this.stranger();
+      if (chance(0.55)) this.visit(p, 1, []);
+      else this.visit(p, 0, [pick(['coffee', 'cola', 'fries'] as RecipeId[])]);
+    } else return;
+    this.rushT = rand(...t.rush);
+    if (this.rushed) return;
+    this.rushed = true;
+    g.ui.announce('STILL OPEN', 'Customers keep coming. Serve them, or finish this fast.', 3.5);
+  }
+  /** Somebody unfamiliar who has not been in yet tonight. */
+  private stranger(): Person {
+    const here = new Set(g.cast.active.map((c) => c.name));
+    const free = [...STRANGERS, ...PEOPLE].filter((p) => !this.koTonight.has(p.id) && !here.has(p.name));
+    const fresh = free.filter((p) => STRANGERS.includes(p) && !this.seen.has(p.id));
+    const p = pick(fresh.length ? fresh : free.length ? free : STRANGERS);
+    this.seen.add(p.id);
+    return p;
+  }
+  private sendImpostor(as: MonsterId, products: number, food: RecipeId[], copy?: string) {
+    const act = as !== 'trench' && chance(this.tune.sly) ? (as === 'copycat' ? byId(copy ?? 'priya') : this.stranger()) : undefined;
+    return g.cast.impostor(as, products, food, copy, act);
+  }
   private play(b: Beat) {
     switch (b.t) {
       case 'person':
@@ -363,10 +419,10 @@ export class Director {
         if (this.koTonight.has(b.id)) {
           const other = PEOPLE.filter((p) => !this.koTonight.has(p.id));
           this.visit(pick(other), b.products, b.food ?? []);
-        } else this.visit(byId(b.id), b.products, b.food ?? []);
+        } else this.visit(b.id === 'stranger' ? this.stranger() : byId(b.id), b.products, b.food ?? []);
         break;
       case 'impostor':
-        g.cast.impostor(b.as, b.products, b.food ?? [], b.copy);
+        this.sendImpostor(b.as, b.products, b.food ?? [], b.copy);
         break;
       case 'oneam':
         this.oneam = true;
@@ -385,8 +441,9 @@ export class Director {
       case 'raid':
         g.sfx.sting();
         g.store.flicker(1.5);
-        for (let i = 0; i < b.n; i++) g.cast.monster(b.as, undefined);
-        this.meet(MONSTERS[b.as]);
+        for (const id of b.pack) g.cast.monster(id);
+        for (let i = 0; i < this.tune.pack; i++) g.cast.monster(pick(b.pack));
+        for (const id of new Set(b.pack)) this.meet(MONSTERS[id]);
         break;
       case 'boss':
         g.store.flicker(3);
@@ -397,14 +454,14 @@ export class Director {
     }
   }
   private visit(p: Person, products: number, food: RecipeId[]) {
-    const hard = this.state === 'shift' ? 1.15 - this.night * 0.05 : 1;
-    return g.cast.customer(p, products, food, (this.save.grudges[p.id] ?? 0) > 0, hard);
+    if (this.state === 'shift' && products < 3 && chance(this.tune.extra)) products++;
+    return g.cast.customer(p, products, food, (this.save.grudges[p.id] ?? 0) > 0, this.tune.patience);
   }
 
   // ---- Sandbox ----
   private spawnRandomPerson() {
     const here = new Set(g.cast.active.map((c) => c.name));
-    const p = pick(shuffle(PEOPLE.filter((x) => !here.has(x.name)))) ?? pick(PEOPLE);
+    const p = pick([...PEOPLE, ...STRANGERS].filter((x) => !here.has(x.name)));
     const foods = Object.keys(RECIPES) as RecipeId[];
     const n = chance(0.65) ? Math.ceil(rand(0.01, 2.99)) : 0;
     this.visit(p, n, n === 0 || chance(0.35) ? [pick(foods)] : []);
@@ -414,21 +471,29 @@ export class Director {
     this.box.heat += dt;
     if (this.gap > 0) return;
     const heat = clamp(this.box.heat / 600, 0, 1);
+    this.tune = tuning(heat * LAST, this.save.hard);
     this.gap = rand(8, 14) * lerp(1, 0.55, heat);
     const people = g.cast.customers.length;
     const foes = g.cast.monsters.length;
     const cap = g.lowPower ? 4 : 5;
     if (people + foes >= cap) return;
-    const spook = this.box.monsters && foes === 0 && chance(0.3 + heat * 0.25);
+    const spook = this.box.monsters && foes < (heat > 0.5 || this.save.hard ? 2 : 1) && chance(0.3 + heat * 0.25);
     if (spook) {
       const ids: MonsterId[] = ['ghoul', 'ghost', 'trench', 'copycat', 'long'];
       const id = pick(heat < 0.15 ? ids.slice(0, 3) : ids);
       if (chance(0.25)) g.cast.monster(id);
-      else g.cast.impostor(id, chance(0.5) ? 1 : 0, chance(0.5) ? [pick(['coffee', 'hotdog', 'fries'] as RecipeId[])] : [], pick(PEOPLE).id);
+      else this.sendImpostor(id, chance(0.5) ? 1 : 0, chance(0.5) ? [pick(['coffee', 'hotdog', 'fries'] as RecipeId[])] : [], pick(PEOPLE).id);
     } else if (this.box.customers && people < 3) this.spawnRandomPerson();
   }
 
   // ---- Things that happen ----
+  /** Let the next in line past somebody who is stuck. */
+  overtake(b: CustomerBrain) {
+    const [a, next, ...rest] = this.queue;
+    if (a !== b || !next) return false;
+    this.queue = [next, a, ...rest];
+    return true;
+  }
   unqueue(b: CustomerBrain) {
     this.queue = this.queue.filter((q) => q !== b);
     if (this.current === b) {
@@ -521,6 +586,11 @@ export class Director {
       g.ui.announce('YOU ARE THE MANAGER NOW', '', 4.5, '#7dffb0');
     }
   }
+  /** The player spotted a good impostor before it was ready. */
+  caught() {
+    this.stats.tips += 3;
+    g.ui.announce('GOOD CATCH', 'That was not a person. $3 bonus.', 2.4, '#7dffb0');
+  }
   turnedAway() {
     this.stats.monstersOut++;
     g.ui.announce('REFUSED SERVICE', 'It went somewhere else. Not your problem.', 2.8, '#7dffb0');
@@ -530,10 +600,13 @@ export class Director {
     this.note('clerk took a nap');
   }
   playerUp() {
-    if (this.state === 'shift' && this.stats.playerDowns >= MAX_DOWNS) {
+    if (this.state === 'shift' && this.stats.playerDowns >= this.tune.downs) {
       this.summary(true);
       return;
     }
+    const stolen = this.state === 'shift' && g.cast.monsters.length ? (this.stats.pay + this.stats.tips) * this.tune.robbed : 0;
+    this.stats.pay -= stolen;
+    if (stolen > 0) this.note('till robbed');
     // Give the player room: whatever flattened them wanders back to the door.
     for (const c of g.cast.monsters) {
       if (c.brain) c.pos.set(rand(-1, 1), 0, -4.2);
@@ -545,8 +618,8 @@ export class Director {
         void i;
       });
     }
-    const left = MAX_DOWNS - this.stats.playerDowns;
-    g.ui.announce('YOU WAKE UP', this.state === 'sandbox' ? 'Somebody drew on your face.' : `Dale can only cover for you ${left} more time${left === 1 ? '' : 's'}.`, 4);
+    const left = this.tune.downs - this.stats.playerDowns;
+    g.ui.announce('YOU WAKE UP', this.state === 'sandbox' ? 'Somebody drew on your face.' : `Dale can only cover for you ${left} more time${left === 1 ? '' : 's'}.${stolen > 0 ? ` They took $${stolen.toFixed(2)} from the till.` : ''}`, 4);
   }
 
   // ---- Closing time ----
@@ -578,7 +651,7 @@ export class Director {
     const n = this.night;
     const last = n === NIGHTS.length - 1;
     if (!failed) {
-      this.save.grades[n] = better(this.save.grades[n], mark);
+      this.grades[n] = better(this.grades[n], mark);
       this.save.night = Math.max(this.save.night, Math.min(NIGHTS.length - 1, n + 1));
       this.save.best = Math.max(this.save.best, s.pay);
       store(this.save);
@@ -607,7 +680,7 @@ export class Director {
         c.textBaseline = 'middle';
         c.fillStyle = '#fff';
         c.font = '46px Bungee';
-        c.fillText(failed ? 'SHIFT ABANDONED' : last ? 'THE HOUR IS OVER' : `NIGHT ${n + 1} SURVIVED`, 26, 46, w - 60);
+        c.fillText(failed ? 'SHIFT ABANDONED' : last ? 'THE HOUR IS OVER' : `NIGHT ${n + 1} SURVIVED${this.save.hard ? ' (HARD)' : ''}`, 26, 46, w - 60);
         c.font = '38px VT323';
         c.fillStyle = '#1b2328';
         rows.forEach(([a, b], i) => {

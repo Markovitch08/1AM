@@ -1,5 +1,6 @@
 import type { Look } from '../chars/look';
 import type { Act, Stance } from '../chars/pose';
+import type { Person } from './people';
 
 export type MonsterId = 'ghoul' | 'ghost' | 'long' | 'trench' | 'gremlin' | 'copycat' | 'boss';
 export interface Monster {
@@ -40,6 +41,8 @@ export interface Disguise {
   look: Look;
   greet: string[];
   slip: string[];
+  /** A good one: borrows this person's face, voice and small talk, and never shouts. */
+  act?: Person;
 }
 export const DISGUISES: Disguise[] = [
   { name: 'GREG HUMAN', look: { skin: 0xcfc0a8, shirt: 0x8a8f72, pants: 0x4a4a4a, hair: 'short', hairColor: 0x2a2420, moustache: true }, greet: ['GOOD EVENING. I TOO AM EMPLOYED.', 'HELLO. I HAVE COME FOR THE FOOD THAT WE ALL EAT.', 'WHAT WEATHER. I FELT IT WITH MY SKIN.'], slip: ['MY WIFE, WHO IS ALSO PRESENT ON EARTH, SAYS HELLO.', 'DO NOT BE ALARMED BY THE NOISE. THAT IS MY KNEE. IT IS MEANT TO SPEAK.', 'IS IT WARM. ARE YOU WARM. HOW WARM.'] },

@@ -2,13 +2,14 @@ import type { MonsterId } from './monsters';
 import type { RecipeId } from './orders';
 
 export type Beat =
+  /** `stranger` is anyone unfamiliar who has not been in yet tonight. */
   | { t: 'person'; id: string; products: number; food?: RecipeId[] }
   | { t: 'impostor'; as: MonsterId; products: number; food?: RecipeId[]; copy?: string }
   /** The clock sticks at 1:00 and the store goes wrong. */
   | { t: 'oneam'; note: string }
   | { t: 'blackout'; secs: number }
-  /** Already-revealed creatures arriving through the front. */
-  | { t: 'raid'; as: MonsterId; n: number }
+  /** Already-revealed creatures arriving through the front, together. */
+  | { t: 'raid'; pack: MonsterId[] }
   | { t: 'boss' };
 export interface Night {
   title: string;
@@ -47,30 +48,30 @@ export const NIGHTS: Night[] = [
   },
   {
     title: 'ONE (1) ADULT',
-    call: ['Champ! Dale! We got security cameras. Little telly on your right.', 'Corporate says some customers "show up different" on it. Glowing eyes, that sort of thing. Probably the lens.', 'There is also a red button that locks the front door. If you do not like the look of someone, do not let them in.', 'And if a very tall man asks for beer, check how many voices he has.'],
+    call: ['Champ! Dale! We got security cameras. Little telly on your right.', 'Corporate says some customers "show up different" on it. Glowing eyes, that sort of thing. Probably the lens.', 'Some of them have been practising. They sound like people now. Trust the telly.', 'There is also a red button that locks the front door. If you do not like the look of someone, do not let them in.', 'And if a very tall man asks for beer, check how many voices he has.'],
     tips: ['Watch the monitor: impostors have glowing eyes', 'Red button locks the front door'],
-    beats: [person('gertrude', 2), person('doug', 0, 'hotdog', 'fries'), fake('trench', 2), person('zeke', 2), { t: 'oneam', note: 'Something is giggling.' }, person('marcus', 0, 'cheeseburger'), fake('trench', 1), { t: 'raid', as: 'gremlin', n: 3 }, person('tanner', 1), fake('ghoul', 1, 'burger')],
+    beats: [person('gertrude', 2), person('doug', 0, 'hotdog', 'fries'), fake('trench', 2), person('zeke', 2), { t: 'oneam', note: 'Something is giggling.' }, person('marcus', 0, 'cheeseburger'), fake('trench', 1), { t: 'raid', pack: ['gremlin', 'gremlin', 'gremlin'] }, person('stranger', 1), fake('ghoul', 1, 'burger')],
     outro: 'Dale: "Did you card him? Did you card ALL of him?"',
   },
   {
     title: 'BLACKOUT',
     call: ['Dale. Heads up, the power is a bit moody tonight. Or something is eating it.', 'If the lights go, stay behind the counter. Unless it is the Long One. Then the counter is... decorative.', 'You have a bat on the wall behind you. The fish also works. The fish has worked before.', 'You are doing great. You have lasted longer than most. That is not a joke, that is the average.'],
     tips: ['Weapons are on the wall behind you', 'Shelves can be pulled over'],
-    beats: [person('linda', 1, 'coffee'), person('kyle', 2), person('abernathy', 1, 'burger'), { t: 'blackout', secs: 16 }, person('rosa', 1), { t: 'oneam', note: 'It has to duck to get in.' }, fake('long', 1), person('chad', 0, 'works'), { t: 'blackout', secs: 26 }, { t: 'raid', as: 'ghoul', n: 2 }, fake('long', 0, 'fries')],
+    beats: [person('linda', 1, 'coffee'), person('kyle', 2), person('abernathy', 1, 'burger'), { t: 'blackout', secs: 16 }, person('rosa', 1), { t: 'oneam', note: 'It has to duck to get in.' }, fake('long', 1), person('stranger', 0, 'works'), { t: 'blackout', secs: 26 }, { t: 'raid', pack: ['ghoul', 'ghoul', 'gremlin'] }, fake('long', 0, 'fries')],
     outro: 'Dale: "Power company says there is no store at this address."',
   },
   {
     title: 'REPEAT CUSTOMERS',
     call: ['Dale. Do me a favour. Count the customers.', 'We had one Priya on camera last night. And then we had a second Priya.', 'They are very good, but they cannot do it while you are watching. So watch. Do not blink. You can blink a bit.', 'Hey. For what it is worth. I would have liked to meet you.'],
     tips: ['Copycats freeze while you look at them', 'Use the scan gun on anyone suspicious'],
-    beats: [person('priya', 1, 'coffee'), { t: 'impostor', as: 'copycat', products: 1, food: ['coffee'], copy: 'priya' }, person('doug', 0, 'works'), person('tanner', 2), { t: 'oneam', note: 'You have seen this customer before.' }, { t: 'impostor', as: 'copycat', products: 2, copy: 'gertrude' }, person('gertrude', 2), fake('ghost', 1), { t: 'impostor', as: 'copycat', products: 0, food: ['hotdog'], copy: 'marcus' }, person('zeke', 1), { t: 'raid', as: 'copycat', n: 2 }],
+    beats: [person('priya', 1, 'coffee'), { t: 'impostor', as: 'copycat', products: 1, food: ['coffee'], copy: 'priya' }, person('doug', 0, 'works'), person('tanner', 2), { t: 'oneam', note: 'You have seen this customer before.' }, { t: 'impostor', as: 'copycat', products: 2, copy: 'gertrude' }, person('gertrude', 2), fake('ghost', 1), { t: 'impostor', as: 'copycat', products: 0, food: ['hotdog'], copy: 'marcus' }, person('stranger', 1), { t: 'raid', pack: ['copycat', 'copycat', 'ghost'] }],
     outro: 'Dale: "I got a call from you tonight. You sounded fine. Was that you?"',
   },
   {
     title: 'REGIONAL MANAGER',
     call: ['It is Dale. Listen, I have to be quick.', 'I used to work your shift. I never clocked out. That is why the clock sticks: somebody has to be on it.', 'He is coming in tonight. The Regional Manager. He owns the hour. He will be polite, and then he will not.', 'Break the store. Break ALL of it. It is his. And champ? Employee of the month. I mean it.'],
     tips: ['Tonight, wreck the place'],
-    beats: [person('brenda', 1, 'cheeseburger'), person('abernathy', 1), fake('trench', 1), person('rosa', 0, 'coffee', 'fries'), { t: 'oneam', note: 'He is here for your review.' }, fake('ghost', 1), { t: 'raid', as: 'ghoul', n: 2 }, { t: 'boss' }],
+    beats: [person('brenda', 1, 'cheeseburger'), person('stranger', 1), fake('trench', 1), person('rosa', 0, 'coffee', 'fries'), { t: 'oneam', note: 'He is here for your review.' }, fake('ghost', 1), { t: 'raid', pack: ['ghoul', 'ghost', 'gremlin'] }, { t: 'boss' }],
     outro: 'The clock on the wall says 1:01. It has never said that before.',
   },
 ];

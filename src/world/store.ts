@@ -105,6 +105,8 @@ const FURN_COST: Record<FurnKind, number> = { gondola: 90, arcade: 400, atm: 650
 export class Furn {
   /** When it was last hit, blown or pulled about. Only then can it hurt whoever it meets. */
   stirredAt = -9;
+  /** Set going by a monster, so nobody it lands on blames the player. */
+  notTheirFault = false;
   broken = false;
   ent!: Ent;
   mesh: THREE.Mesh;
@@ -143,8 +145,9 @@ export class Furn {
   }
   /** Shrugs off being brushed past, but a proper shove sends it over. */
   private loose = false;
-  loosen(vel?: V3) {
+  loosen(vel?: V3, byMonster = false) {
     this.stirredAt = g.time;
+    this.notTheirFault = byMonster;
     if (this.broken || this.loose) return;
     this.loose = true;
     const b = this.ent.body;
@@ -155,9 +158,9 @@ export class Furn {
     b.setAngvel({ x: vel.z * 0.24, y: 0, z: -vel.x * 0.24 }, true);
     g.items.wakeNear({ x: this.rect.x, y: 0.7, z: this.rect.z }, 1.6);
   }
-  impact(power: number, vel: V3): boolean {
+  impact(power: number, vel: V3, byMonster = false): boolean {
     if (this.broken) return false;
-    if (power > 3) this.loosen(vel);
+    if (power > 3) this.loosen(vel, byMonster);
     if (this.kind === 'arcade' && power > 1) {
       g.sfx.jingle(power > 6);
       g.fx.emit('spark', this.ent.body.translation(), 6, 0xff4fa0, 3);

@@ -39,7 +39,8 @@ export class Cast {
     return b;
   }
 
-  impostor(id: MonsterId, products: number, food: RecipeId[], copy?: string): CustomerBrain | null {
+  /** `act` makes it a convincing one, wearing that person. */
+  impostor(id: MonsterId, products: number, food: RecipeId[], copy?: string, act?: Person): CustomerBrain | null {
     const s = this.slot();
     if (s < 0) return null;
     const m = MONSTERS[id];
@@ -48,30 +49,32 @@ export class Cast {
       const who = byId(copy ?? 'priya');
       d = { name: who.name, look: who.look, greet: ['Hello. It is me again. For the first time.', 'I am back. I was never not here.', 'Hello, Kevin.'], slip: ['I have the same face as before. Count it.', 'You looked away. Do not do that. Do that.', 'We are all so tired of being Priya.'].map((x) => x.replace('Priya', who.name.charAt(0) + who.name.slice(1).toLowerCase())) };
     }
-    const c = new Character(s, { name: d.name, look: d.look, human: false, hp: 60, speed: 1.05, pitch: id === 'copycat' ? 1 : 0.8, stance: 'normal' }, this.door(), 0, true);
+    if (act && id !== 'trench') d = { name: act.name, look: act.look, greet: [], slip: [], act };
+    const who = d.act;
+    const c = new Character(s, { name: d.name, look: d.look, human: false, hp: 60, speed: who?.speed ?? 1.05, pitch: who?.pitch ?? (id === 'copycat' ? 1 : 0.8), stance: who?.stance ?? 'normal' }, this.door(), 0, true);
     c.goo = m.goo;
-    const b = new CustomerBrain(c, { person: null, products, food, disguise: d, reveal: (x) => this.reveal(x, id) });
+    const b = new CustomerBrain(c, { person: null, products, food, disguise: d, reveal: (x, ambush) => this.reveal(x, id, ambush) });
     c.brain = b;
     this.active.push(c);
     return b;
   }
 
   /** Mask off. */
-  reveal(c: Character, id: MonsterId) {
+  reveal(c: Character, id: MonsterId, ambush = false) {
     const m = MONSTERS[id];
     const p = c.rig.pos[0].clone();
     g.fx.emit('smoke', p, 18, 0x2a2030, 2);
     g.fx.emit('goo', p, 14, m.goo, 2.4);
     const look = id === 'copycat' ? { ...c.rig.look, face: 'blank' as const, skin: m.look.skin, claws: false } : m.look;
     c.morph(look, { name: m.title, hp: m.hp, speed: m.speed, pitch: m.pitch, stance: m.stance });
-    this.arm(c, id);
+    this.arm(c, id, ambush);
     g.store.flicker(1);
     g.sfx.sting();
     g.sfx.growl(p, m.pitch);
     if (id === 'ghost') g.sfx.wail(p);
     g.director.monsterIn(m);
   }
-  private arm(c: Character, id: MonsterId) {
+  private arm(c: Character, id: MonsterId, ambush = false) {
     const m = MONSTERS[id];
     c.human = false;
     c.mood = id === 'copycat' ? 'wrong' : 'angry';
@@ -79,7 +82,7 @@ export class Cast {
     c.face = null;
     c.walkMul = 1;
     c.goTo(null);
-    c.brain = new MonsterBrain(c, m);
+    c.brain = new MonsterBrain(c, m, ambush);
     const line = pick(m.lines);
     if (line) c.say(line, { mood: 'wrong' });
   }

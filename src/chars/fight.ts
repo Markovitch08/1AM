@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { g } from '../core/ctx';
-import { chance, clamp, pick, rand } from '../core/util';
+import { chance, clamp, pick, rand, wrapPi } from '../core/util';
 import type { Item } from '../world/items';
 import type { Character } from './character';
 import { P } from './look';
@@ -13,6 +13,10 @@ export interface FightStyle {
   vaultAfter: number;
   vaults: boolean;
   throws: number;
+  /** Odds of faking a swing to draw the guard, then throwing a real one. */
+  feint?: number;
+  /** Spreads out around the player with others of its kind. */
+  flanks?: boolean;
   /** Can conjure something to throw if nothing is in reach. */
   psychic?: boolean;
   taunts: () => string;
@@ -28,8 +32,32 @@ export class Fight {
   private throwT = rand(1.5, 3);
   private tauntT = rand(3, 7);
   private ammo: Item | null = null;
+  private static nextTurn = 0;
+  private faking = false;
+  private faked = false;
   age = 0;
   constructor(readonly c: Character, readonly s: FightStyle) {}
+
+  /** Come straight over the counter and swing, without the usual sizing up. */
+  rush() {
+    this.vaultT = this.s.vaultAfter;
+    this.cd = 0;
+  }
+  /** Where to stand: straight in when alone, spread around the player when not. */
+  private angle(own: number): number {
+    const { c } = this;
+    const pl = g.player;
+    if (!this.s.flanks || pl.inPit) return own;
+    const gang = g.cast.monsters.filter((m) => !m.inPit && pl.dist(m.pos.x, m.pos.z) < 4);
+    if (gang.length < 2) return own;
+    // Fan out around the middle of the group in the order they already stand, so nobody has to push past anybody.
+    const at = gang.map((m) => Math.atan2(m.pos.x - pl.pos.x, m.pos.z - pl.pos.z));
+    const mid = Math.atan2(at.reduce((n, a) => n + Math.sin(a), 0), at.reduce((n, a) => n + Math.cos(a), 0));
+    const off = at.map((a) => wrapPi(a - mid));
+    const mine = off[gang.indexOf(c)];
+    const place = off.filter((o) => o < mine).length;
+    return mid + (place - (gang.length - 1) / 2) * 1.15;
+  }
 
   think(dt: number) {
     const { c, s } = this;
@@ -53,17 +81,30 @@ export class Fight {
     const d = pl.dist(c.pos.x, c.pos.z);
     const mine = c.inPit;
     const theirs = pl.inPit;
-    if (d < c.reach + 0.12 && this.cd <= 0 && !c.busy && !pl.vaulting) {
+    // Small fry nip whenever they like. The swing behind a fake does not wait either.
+    const turn = s.dmg < 6 || this.faked || g.time >= Fight.nextTurn;
+    if (d < c.reach + 0.12 && this.cd <= 0 && turn && !c.busy && !pl.vaulting) {
       c.play(pick(s.moves));
+      if (s.dmg >= 6) Fight.nextTurn = g.time + g.director.tune.turns;
       this.cd = s.cooldown * rand(0.85, 1.4);
+      this.faking = !this.faked && chance(s.feint ?? 0);
+      this.faked = this.faking;
+    }
+    if (this.faking && c.actK > 0.4) {
+      this.faking = false;
+      c.cancel();
+      this.cd = 0.16;
     }
     if (mine === theirs) {
       this.vaultT = 0;
       // Close in to just inside arm's reach, but do not stand inside the player.
       // Small things have to get right in among the shins.
       const gap = c.rig.dims.s < 0.7 ? 0.36 : Math.max(0.55, c.reach * 0.62);
-      const k = gap / Math.max(d, 0.01);
-      if (d > Math.max(gap + 0.06, c.reach * 0.8)) c.goTo({ x: pl.pos.x + (c.pos.x - pl.pos.x) * k, z: pl.pos.z + (c.pos.z - pl.pos.z) * k });
+      // Circle round to a place in the ring a step at a time, never through the player.
+      const own = Math.atan2(c.pos.x - pl.pos.x, c.pos.z - pl.pos.z);
+      const off = wrapPi(this.angle(own) - own);
+      const a = own + clamp(off, -0.6, 0.6);
+      if (d > Math.max(gap + 0.06, c.reach * 0.8) || Math.abs(off) > 0.35) c.goTo({ x: pl.pos.x + Math.sin(a) * gap, z: pl.pos.z + Math.cos(a) * gap });
       else c.goTo(null);
       if (d > 2.4 && this.throwT <= 0 && chance(s.throws)) this.windUp();
       else if (this.throwT <= 0) this.throwT = rand(1.5, 3);
@@ -148,6 +189,7 @@ export class Fight {
     const t = d / 7.5;
     g.items.release(it, from, { x: (to.x - from.x) / t, y: (to.y - from.y) / t + 4.9 * t, z: (to.z - from.z) / t });
     it.hostile = c;
+    it.notTheirFault = true;
     g.sfx.whoosh(from, 1);
   }
   /** Drop anything mid-throw when knocked down. */

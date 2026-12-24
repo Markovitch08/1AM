@@ -159,19 +159,29 @@ export default [
       return Object.entries(r).map(([k, m]) => `${k}:${m.n}`).join(' ');
     },
   },
-  ...[0, 1, 2, 3, 4, 5, 6].map((n) => ({
-    name: `story night ${n + 1} plays through`,
+  ...[0, 1, 2, 3, 4, 5, 6, 10, 12, 13, 15, 16].map((k) => [k % 10, k >= 10]).map(([n, hard]) => ({
+    name: `story night ${n + 1} plays through${hard ? ' on hard, slowly' : ''}`,
+    query: hard ? '&low' : '',
     run: async (page) => {
-      const r = await page.evaluate((n) => {
+      const r = await page.evaluate(([n, hard]) => {
         const d = game.director;
         d.save.night = 6;
+        d.save.hard = hard;
+        let taken = 0;
+        let peak = 0;
+        let overlap = 0;
+        // On hard, fights drag on for twenty seconds each, so everything piles up.
+        const since = new Map();
+        const ripe = (m) => (since.has(m) || since.set(m, game.time), !hard || game.time - since.get(m) > 20);
         d.startNight(n);
         const said = [];
         const an = game.ui.announce.bind(game.ui);
         game.ui.announce = (a, b, ...x) => (said.push(a), an(a, b, ...x));
         let last = 0;
         const t = run(900, (t) => {
+          taken += 100 - game.player.health;
           game.player.health = 100;
+          peak = Math.max(peak, game.cast.active.length);
           const c = d.current;
           if (d.state === 'call') {
             const ph = game.items.all.find((i) => i.def.id === 'phone');
@@ -192,18 +202,20 @@ export default [
           }
           if (t - last > 0.5) {
             last = t;
-            for (const m of game.cast.monsters) punch(m, 0, 4.5);
+            for (const m of game.cast.monsters) if (ripe(m)) punch(m, 0, 4.5);
+            if (game.cast.monsters.length && game.cast.customers.length) overlap += 0.5;
           }
           return d.state === 'summary';
         });
-        return { t, state: d.state, stats: d.stats, grade: d.save.grades[n], said, board: d.board.open, bad: sane(), beats: [d.beat, d.plan.beats.length] };
-      }, n);
+        return { t, state: d.state, stats: d.stats, grade: (hard ? d.save.hardGrades : d.save.grades)[n], other: (hard ? d.save.grades : d.save.hardGrades)[n], taken, peak, overlap, said, board: d.board.open, bad: sane(), beats: [d.beat, d.plan.beats.length] };
+      }, [n, hard]);
       assert(r.t > 0, `stuck in ${r.state} at beat ${r.beats}: ${JSON.stringify(r.stats)}`);
       assert(r.said.includes('1:00 AM'));
       assert(r.board, 'receipt is up');
       assert(r.grade, 'graded');
+      assert(!r.other, 'only the report card being played');
       assert.equal(r.bad, '');
-      return `${(r.t / 60).toFixed(1)} min, grade ${r.grade}, served ${r.stats.served}, walkouts ${r.stats.walkouts}, monsters ${r.stats.monstersOut}`;
+      return `${(r.t / 60).toFixed(1)} min, grade ${r.grade}, served ${r.stats.served}, walkouts ${r.stats.walkouts}, monsters ${r.stats.monstersOut}, damage taken ${r.taken.toFixed(0)}, humans out ${r.stats.humansOut}, most characters ${r.peak}, serving during fights ${r.overlap.toFixed(0)}s`;
     },
   })),
   {
@@ -428,6 +440,185 @@ export default [
         return { own, thrown, reach: swing(0), fist: swing(1), flipped: (run(0.5), swing(1, true)) };
       });
       assert.deepEqual(r, { own: 0, thrown: 1, reach: 0, fist: 1, flipped: 1 });
+    },
+  },
+  {
+    name: 'difficulty: customers keep coming, and can be served, in the middle of a fight',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = game.director;
+        const night = (n, hard) => {
+          d.save.hard = hard;
+          d.startNight(n);
+          run(2);
+          d.openShop('');
+          // Nothing left in the script: anybody who turns up came because of the fight.
+          d.beat = d.plan.beats.length;
+          const m = game.cast.monster('ghoul', { x: 3.5, z: -3 });
+          m.hp = m.maxHp = 1e6;
+          let served = 0;
+          run(75, () => {
+            game.player.health = 100;
+            const c = d.current;
+            if (c && c.asked === 2 && c.t > 4) {
+              for (const f of c.order.food) {
+                if (f === 'fries') item('fries', -0.98, 1.02, 1.63);
+                else Object.assign(item('cup', -0.98, 1.02, 1.63), { fill: f, level: 1 });
+              }
+              run(0.3);
+              d.bell();
+              if (m.alive && !m.out) served = d.stats.served;
+            }
+            return served >= 2;
+          });
+          return served;
+        };
+        return { first: night(0, false), fifth: night(4, false), hard: night(0, true), bad: sane() };
+      });
+      assert.deepEqual(r, { first: 0, fifth: 2, hard: 2, bad: '' });
+    },
+  },
+  {
+    name: 'difficulty: a good impostor passes for a stranger until the monitor, the gun or its own nerve gives it away',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const out = { shout: [], names: new Set() };
+        const say = game.ui.say.bind(game.ui);
+        const lines = [];
+        game.ui.say = (w, t, ...x) => (lines.push(t), say(w, t, ...x));
+        const go = () => {
+          const d = sandbox();
+          d.tune = { ...d.tune, sly: 1 };
+          const b = d.sendImpostor('ghoul', 1, []);
+          run(60, () => b.asked === 2);
+          return [d, b];
+        };
+        for (let k = 0; k < 4; k++) {
+          const [, b] = go();
+          out.names.add(b.c.name);
+          run(6);
+        }
+        // Nothing it says before it breaks gives it away, and it glows on the monitor.
+        out.shout = lines.filter((t) => t.length > 3 && t === t.toUpperCase());
+        // Scanned: a bonus, and time to get ready.
+        let [d, b] = go();
+        out.eyes = b.c.eyes;
+        const tips = d.stats.tips;
+        b.scanned();
+        out.bonus = d.stats.tips - tips;
+        out.warned = run(5, () => game.cast.monsters.length > 0) > 1.8;
+        // Left alone: it picks its moment, and comes straight over.
+        [d, b] = go();
+        b.expose();
+        out.sprung = run(5, () => game.cast.monsters.length > 0) < 1.2;
+        const m = game.cast.monsters[0];
+        const quick = run(9, () => m.inPit);
+        out.over = quick > 0 && quick < 3.5;
+        // A real stranger does not enjoy being scanned, and does not explode.
+        d = sandbox();
+        const p = d.visit(d.stranger(), 1, []);
+        run(60, () => p.asked === 2);
+        const patience = p.patience;
+        p.scanned();
+        run(4);
+        out.innocent = [patience - p.patience > 0.1, game.cast.monsters.length, p.c.eyes];
+        out.names = out.names.size > 1;
+        return out;
+      });
+      assert.deepEqual(r, { shout: [], names: true, eyes: true, bonus: 3, warned: true, sprung: true, over: true, innocent: [true, 0, false] });
+    },
+  },
+  {
+    name: 'difficulty: fakes a swing then lands a real one, and gangs spread out',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = sandbox();
+        d.tune = { ...d.tune, feint: 1 };
+        const m = game.cast.monster('ghoul', { x: 0, z: -2 });
+        stand(0, 0, 0);
+        let fakes = 0;
+        const cancel = m.cancel.bind(m);
+        m.cancel = () => (fakes++, cancel());
+        game.player.health = 1e6;
+        run(15);
+        const hurt = 1e6 - game.player.health;
+        sandbox();
+        stand(0, -1, 0);
+        const gang = [0, 1, 2].map((i) => game.cast.monster('ghoul', { x: -0.6 + i * 0.6, z: -4 }));
+        game.player.health = 1e6;
+        run(9);
+        const dirs = gang.map((c) => Math.atan2(c.pos.x - game.player.pos.x, c.pos.z - game.player.pos.z));
+        const gap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+        return { fakes: fakes > 1, hits: hurt > 15, spread: Math.max(gap(dirs[0], dirs[1]), gap(dirs[0], dirs[2]), gap(dirs[1], dirs[2])) };
+      });
+      assert(r.fakes && r.hits, JSON.stringify(r));
+      assert(r.spread > 1.4, `the gang stood within ${r.spread.toFixed(2)} radians`);
+    },
+  },
+  {
+    name: 'regress: customers do not blame you for what a monster threw, and go round whoever is stuck',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = sandbox();
+        const V = (x, y, z) => new THREE.Vector3(x, y, z);
+        const b = d.visit(PEOPLE_BY_ID.doug, 0, ['coffee']);
+        run(60, () => b.asked === 2);
+        const throwAt = (byMonster) => {
+          const it = item('soup', 0, 1.2, 0);
+          it.notTheirFault = byMonster;
+          const n = b.hits;
+          it.ent.body.setTranslation(b.c.rig.pos[1].clone().add(V(0, 0, 0.4)), true);
+          it.ent.body.setLinvel(V(0, 0, -8), true);
+          run(0.4);
+          const blamed = b.hits > n;
+          game.items.remove(it);
+          run(3);
+          return blamed;
+        };
+        const blame = [throwAt(true), throwAt(false)];
+        sandbox();
+        // The front of the queue cannot get to the counter: held in place across the shop.
+        const slow = d.visit(PEOPLE_BY_ID.tanner, 0, ['coffee']);
+        run(60, () => d.queue[0] === slow);
+        const next = d.visit(PEOPLE_BY_ID.rosa, 0, ['coffee']);
+        run(60, () => {
+          slow.c.pos.set(3.2, 0, -1.5);
+          return d.current === next;
+        });
+        return { blame, past: d.current === next };
+      });
+      assert.deepEqual(r, { blame: [false, true], past: true });
+    },
+  },
+  {
+    name: 'difficulty: the title switches to hard, remembers it, and being flattened costs money',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = game.director;
+        d.titleBoard();
+        const key = (l) => d.board.keys.find((k) => k.choice?.label === l);
+        const before = !!key('NORMAL');
+        key('NORMAL').choice.act();
+        const saved = JSON.parse(localStorage.getItem('1am.save')).hard;
+        const after = !!key('HARD');
+        const down = (hard) => {
+          d.save.hard = hard;
+          d.startNight(1);
+          run(1);
+          d.openShop('');
+          d.stats.pay = 40;
+          game.cast.monster('ghoul', { x: 3.5, z: -3 });
+          d.playerDown();
+          d.playerUp();
+          return [d.stats.pay, d.state];
+        };
+        const normal = down(false);
+        const hard = down(true);
+        d.playerDown();
+        d.playerUp();
+        return { before, saved, after, normal, hard, second: d.state };
+      });
+      assert.deepEqual(r, { before: true, saved: true, after: true, normal: [40, 'shift'], hard: [30, 'shift'], second: 'summary' });
     },
   },
   {

@@ -148,6 +148,10 @@ export class Character {
     this.actT = 0;
     this.struck = false;
   }
+  /** Pull out of whatever it was doing. */
+  cancel() {
+    if (!this.hop) this.act = 'none';
+  }
   /** True once per swing, the first time it is asked during the strike window. */
   strikeOnce() {
     if (this.struck) return false;

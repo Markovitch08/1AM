@@ -44,7 +44,7 @@ export function onContact(a: Ent, b: Ent) {
       velocityAt(b, c.rig.pos[a.part], _a);
       const fall = _a.length();
       // Only if somebody sent it: a loose shelf they brushed against is not an attack.
-      if (fall > 1.6 && g.time - (b.ref as Furn).stirredAt < 3 && c.hit(a.part, clamp(fall * 7, 8, 30), _a.clone(), fall / 3, 'item')) {
+      if (fall > 1.6 && g.time - (b.ref as Furn).stirredAt < 3 && c.hit(a.part, clamp(fall * 7, 8, 30), _a.clone(), fall / 3, (b.ref as Furn).notTheirFault ? 'world' : 'item')) {
         c.knockDown(1.8);
         g.sfx.punch(c.rig.pos[a.part], 1);
         return;
@@ -84,6 +84,7 @@ export function onContact(a: Ent, b: Ent) {
     } else if (b.type === 'item') {
       (b.ref as Item).wake();
       (b.ref as Item).nudgedAt = -9;
+      (b.ref as Item).notTheirFault = false;
       h.pulse(s / 10, 25);
       g.sfx.clack(h.pos, s);
       if ((b.ref as Item).stack.length && s > 2.5) g.items.burst(b.ref, h.vel);
@@ -100,7 +101,7 @@ export function onContact(a: Ent, b: Ent) {
     if (b.type === 'static' || b.type === 'panel' || b.type === 'furn') _a.copy(a.pv);
     const s = _a.length();
     if (s < 0.9) return;
-    if (b.type === 'panel' || b.type === 'furn') b.ref.impact(s * it.def.mass * 1.6 * (it.def.hurt ?? 1), a.pv);
+    if (b.type === 'panel' || b.type === 'furn') b.ref.impact(s * it.def.mass * 1.6 * (it.def.hurt ?? 1), a.pv, it.notTheirFault);
     if (it.def.metal || (b.type === 'item' && (b.ref as Item).def.metal && s > 2.4)) g.sfx.metal(it.pos, clamp(s / 9, 0.05, 0.7));
     else g.sfx.clack(it.pos, s * 0.8, it.def.mass > 0.8);
     if (b.type === 'static' || (b.type === 'item' && (b.ref as Item).held)) it.hostile = null;
@@ -164,7 +165,7 @@ function struck(c: Character, part: number, e: Ent) {
   const dmg = itemDamage(s, it.def.mass, it.def.hurt);
   // A loo roll rolling off a shelf is not an assault.
   if (dmg < 1.6 && !it.held) return;
-  if (c.hit(part, dmg, _b, (s / 7) * clamp(Math.sqrt(it.def.mass) * (it.def.hurt ?? 1), 0.25, 1.5), 'item')) {
+  if (c.hit(part, dmg, _b, (s / 7) * clamp(Math.sqrt(it.def.mass) * (it.def.hurt ?? 1), 0.25, 1.5), it.notTheirFault ? 'world' : 'item')) {
     if (it.def.metal) g.sfx.metal(p, 0.7);
     g.sfx.punch(p, clamp((s / 8) * (it.def.hurt ?? 0.7), 0.2, 1.3));
     if (it.held) (it.held as Hand).pulse?.(0.9, 70);

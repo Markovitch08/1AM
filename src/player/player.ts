@@ -161,7 +161,7 @@ export class Player {
   // ---- Damage ----
   hurt(dmg: number, from: V3) {
     if (this.down > 0 || !g.director.playing) return;
-    this.health -= dmg;
+    this.health -= dmg * g.director.tune.dmg;
     this.hurtAt = g.time;
     this.red = Math.min(1, this.red + 0.35 + dmg / 40);
     this.input.pulse(0, 0.9, 120);
@@ -302,7 +302,7 @@ export class Player {
         this.toSpawn();
         g.director.playerUp();
       }
-    } else if (g.time - this.hurtAt > 4) this.health = Math.min(100, this.health + dt * 7);
+    } else if (g.time - this.hurtAt > g.director.tune.healDelay) this.health = Math.min(100, this.health + dt * g.director.tune.heal);
     const low = clamp((55 - this.health) / 55, 0, 1) * (0.42 + 0.16 * Math.sin(g.time * 5));
     this.red += (low - this.red) * damp(2.6, dt);
     const fade = this.down > 0 ? smooth(4, 3.2, this.down) * smooth(0, 0.8, this.down) : 0;

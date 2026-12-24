@@ -14,6 +14,10 @@ Built for Quest 3 and 3S in the headset's own browser. It also runs on a compute
 
 A yellow marker points at the next thing to do, and slides to the edge of view when that is off to one side. It stops explaining a job once you have done it right twice, unless you get stuck. Set Options > Guide to `always` or `off` to change that. Ring the bell, or put the phone back, to cut the nightly call short.
 
+From the second night customers keep arriving while you fight. From the fourth, some impostors look and talk like anyone else.
+
+**Hard** is a button on the title board, with its own grades. People wait less and want more, nearly every impostor is convincing, raids are bigger, enemies fake more punches, you heal slowly, and two knockouts end the shift.
+
 **Sandbox** never ends. It has a control board for summoning anything, changing gravity and repairing the store.
 
 | | VR | Mouse and keyboard |
@@ -33,6 +37,7 @@ Things worth knowing:
 - Food goes on the orange mat. Recipes are on the wall behind you. Pink is raw, black is burnt.
 - Customers can be hit. They complain, then warn you, then fight back. Knock one out and they are gone for the night, and they remember you on the next one.
 - Impostors have glowing eyes on the security monitor. The red button locks the front door.
+- The scan gun exposes an impostor, and pays a bonus for a convincing one. Real customers lose patience when you scan them.
 - Ghosts can only be hit while they glow. Copycats only move when you are not looking.
 - Walls, windows and shelves break if you put somebody through them.
 
@@ -70,7 +75,7 @@ Add `?debug` to the address for `window.game`, and `?low` to force the headset g
 | `src/chars` | Ragdolls, animation, customer and monster behaviour, fighting |
 | `src/game` | Nights, customers, monsters, orders, menus, saves |
 
-New customers go in `src/game/people.ts`, monsters in `src/game/monsters.ts` and nights in `src/game/nights.ts`.
+New customers go in `src/game/people.ts`, monsters in `src/game/monsters.ts` and nights in `src/game/nights.ts`. Every per-night and Hard mode number is in `src/game/difficulty.ts`.
 
 ## Credits
 

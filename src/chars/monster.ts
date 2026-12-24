@@ -16,20 +16,27 @@ export class MonsterBrain implements Brain {
   private phaseT = rand(1, 2.5);
   private summoned = 0;
   private bangT = 0;
-  constructor(readonly c: Character, readonly m: Monster) {
+  constructor(readonly c: Character, readonly m: Monster, ambush = false) {
+    const t = g.director.tune;
     this.kind = m.id;
     c.goo = m.goo;
     this.fight = new Fight(c, {
       dmg: m.dmg,
       moves: m.moves,
-      cooldown: m.cooldown,
-      vaultAfter: m.vaultAfter,
+      cooldown: m.cooldown * t.cooldown,
+      vaultAfter: m.vaultAfter * t.vault,
       vaults: true,
       throws: m.throws,
+      feint: m.id === 'gremlin' ? 0 : t.feint,
+      flanks: true,
       psychic: m.id === 'ghost' || m.id === 'boss',
       taunts: () => pick(m.lines),
       onStrike: m.id === 'boss' ? () => this.quake() : undefined,
     });
+    if (ambush) {
+      this.roar = 0.3;
+      this.fight.rush();
+    }
   }
 
   private lookT = 0;
@@ -119,7 +126,8 @@ export class MonsterBrain implements Brain {
         e.ref.wake();
       }
       const t = e.body.translation();
-      if (e.type === 'furn') return e.ref.loosen({ x: (t.x - p.x) * 4, y: 0, z: (t.z - p.z) * 4 });
+      if (e.type === 'furn') return e.ref.loosen({ x: (t.x - p.x) * 4, y: 0, z: (t.z - p.z) * 4 }, true);
+      e.ref.notTheirFault = true;
       _v.set(t.x - p.x, 0, t.z - p.z).normalize().setY(1.1).multiplyScalar(e.body.mass() * 2.6);
       e.body.applyImpulse(_v, true);
     });

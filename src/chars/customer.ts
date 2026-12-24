@@ -54,7 +54,7 @@ export interface Visit {
   food: RecipeId[];
   /** Impostors only. */
   disguise?: Disguise;
-  reveal?: (c: Character) => void;
+  reveal?: (c: Character, ambush: boolean) => void;
   grudge?: boolean;
   patienceMul?: number;
 }
@@ -81,14 +81,30 @@ export class CustomerBrain implements Brain {
   private knock = 0;
   private grabNag = -9;
   private witnessT = -99;
+  private itemT = -9;
+  /** An impostor somebody saw through before it was ready. */
+  private caught = false;
   done = false;
 
   constructor(readonly c: Character, readonly v: Visit) {
+    if (v.disguise?.act) {
+      // Good ones hold it together for longer.
+      this.fuse = rand(22, 34);
+      this.slipT = rand(9, 14);
+    }
     this.order = { products: [], food: v.food };
   }
 
+  /** Who they are, or who they are being. */
+  private get who(): Person | null {
+    return this.v.person ?? this.v.disguise?.act ?? null;
+  }
+  /** An impostor bad enough at it to say so out loud. */
+  private get obvious() {
+    return !!this.v.disguise && !this.v.disguise.act;
+  }
   private say(k: keyof Lines, mood?: Character['mood']) {
-    const p = this.v.person;
+    const p = this.who;
     if (p) this.c.say(pick(linesOf(p, k)), { mood });
   }
   private go(p: Phase) {
@@ -129,9 +145,13 @@ export class CustomerBrain implements Brain {
         const q = QUEUE[clamp(i, 0, QUEUE.length - 1)];
         c.goTo(q);
         c.face = c.near(q, 0.3) ? { x: 0, y: 0, z: 3 } : null;
+        // With something hostile about, nobody holds out for the exact spot.
+        const melee = g.cast.monsters.length > 0;
         if (i === 0) this.stuck += dt;
+        // Whoever is behind goes round if the front of the queue cannot get there.
+        if (i === 0 && this.stuck > 5 && !c.near(q, 0.9) && g.director.overtake(this)) this.stuck = 0;
         // Close enough will do if there is a fridge lying on the spot.
-        if (i === 0 && (c.near(q, 0.22) || (this.stuck > 7 && c.near(q, 0.9)))) this.arrive();
+        if (i === 0 && (c.near(q, 0.22) || ((melee || this.stuck > 7) && c.near(q, 0.9)))) this.arrive();
         else if (this.stuck > 25) this.giveUp();
         else if (c.near(q, 0.4)) this.chatter(dt, 0.5);
         break;
@@ -240,7 +260,7 @@ export class CustomerBrain implements Brain {
     this.order.products = this.brought.map((i) => i.def.id);
     g.stations.resetSale();
     g.director.current = this;
-    if (this.v.disguise) c.say(pick(this.v.disguise.greet));
+    if (this.obvious) c.say(pick(this.v.disguise!.greet));
     else if (this.v.grudge) this.say('grudge');
     else this.say('greet');
     this.go('wait');
@@ -256,10 +276,10 @@ export class CustomerBrain implements Brain {
     }
     if (this.asked === 1 && this.t > this.stopT) {
       this.asked = 2;
-      c.say(askFor(this.v.disguise ? null : this.v.person, this.order));
+      c.say(askFor(this.who, this.order));
       if (this.order.food.length) c.play('point');
     }
-    const secs = (this.v.person?.patience ?? 95) * (this.v.patienceMul ?? 1) * (1 + this.order.food.length * 0.4);
+    const secs = (this.who?.patience ?? 95) * (this.v.patienceMul ?? 1) * (1 + this.order.food.length * 0.4);
     if (this.asked === 2) this.patience -= dt / secs;
     if (this.patience < 0.3 && c.mood === 'calm' && !this.v.disguise) {
       c.mood = 'angry';
@@ -273,6 +293,12 @@ export class CustomerBrain implements Brain {
       if (this.slipT <= 0 && !c.talking) {
         this.slipT = rand(5, 9);
         this.slipped++;
+        if (!this.obvious) {
+          // One small twitch, if anybody happens to be looking.
+          c.play('twitch');
+          this.say('wait');
+          return;
+        }
         c.play(this.slipped % 2 ? 'twitch' : 'headspin');
         g.store.flicker(0.5);
         g.sfx.buzz(c.pos);
@@ -312,7 +338,7 @@ export class CustomerBrain implements Brain {
     const plates = g.items.inZone(SPOT.serve).filter((i) => !i.brought && !i.def.grip && i.def.id !== 'cash' && i.def.id !== 'radio' && i.def.id !== 'trash');
     if (this.order.food.length && !plates.length && g.time - this.bellNag > 7) {
       this.bellNag = g.time;
-      c.say(this.v.disguise ? 'WHERE IS THE FOOD PART.' : pick(['Where is my food, though?', 'Nice bell. Is that my dinner?', 'I still need the food part.']));
+      c.say(this.obvious ? 'WHERE IS THE FOOD PART.' : pick(['Where is my food, though?', 'Nice bell. Is that my dinner?', 'I still need the food part.']));
       return null;
     }
     const v = judge(this.order, this.order.products, g.stations.scans, plates.map((i) => g.items.parts(i)), this.patience);
@@ -328,7 +354,8 @@ export class CustomerBrain implements Brain {
     g.stations.resetSale();
     g.stations.setOrder(null);
     if (this.v.disguise) {
-      c.say(pick(['THANK YOU. I AM STILL HUNGRY.', 'THAT WAS THE APPETISER.', 'NOW. THE OTHER THING. THAT I CAME FOR.']), { mood: 'wrong' });
+      if (!this.obvious) c.say(pick(['Thank you. I am still hungry.', 'Lovely. Now the other thing I came for.']), { mood: 'wrong' });
+      else c.say(pick(['THANK YOU. I AM STILL HUNGRY.', 'THAT WAS THE APPETISER.', 'NOW. THE OTHER THING. THAT I CAME FOR.']), { mood: 'wrong' });
       this.fuse = 0;
       this.go('slip');
       return v;
@@ -406,7 +433,7 @@ export class CustomerBrain implements Brain {
       c.play('jab');
       g.sfx.clack({ x: 0, y: 1.3, z: -5 }, 9, true);
       g.sfx.buzz({ x: 0, y: 1.3, z: -5 });
-      if (!c.talking) c.say(this.v.disguise ? pick(['OPEN. I HAVE A MOUTH TO FEED. IT IS THIS ONE.', 'THE DOOR IS IN MY WAY. SO ARE THE WALLS.', 'LET ME IN. I AM COLD LIKE A PERSON.']) : pick(['Hello? The sign says OPEN.', 'I can SEE you.', 'Is this about last time?']), { mood: this.v.disguise ? 'wrong' : 'calm' });
+      if (!c.talking) c.say(this.obvious ? pick(['OPEN. I HAVE A MOUTH TO FEED. IT IS THIS ONE.', 'THE DOOR IS IN MY WAY. SO ARE THE WALLS.', 'LET ME IN. I AM COLD LIKE A PERSON.']) : pick(['Hello? The sign says OPEN.', 'I can SEE you.', 'Is this about last time?']), { mood: this.obvious ? 'wrong' : 'calm' });
     }
     if (this.t > (this.v.disguise ? 11 : 20)) {
       if (this.v.disguise) {
@@ -414,7 +441,7 @@ export class CustomerBrain implements Brain {
           c.say('FINE. I WILL EAT ELSEWHERE.', { mood: 'wrong' });
           g.director.turnedAway();
           this.leave();
-        } else this.v.reveal!(c);
+        } else this.v.reveal!(c, false);
       } else {
         this.say('walkout');
         g.director.walkout();
@@ -425,8 +452,10 @@ export class CustomerBrain implements Brain {
 
   // ---- Not a person ----
   /** Drop the act. */
-  expose() {
+  expose(caught = false) {
     if (!this.v.disguise || this.phase === 'slip') return;
+    this.caught = caught;
+    if (caught && !this.obvious) g.director.caught();
     this.c.play('twitch');
     this.go('slip');
   }
@@ -435,7 +464,7 @@ export class CustomerBrain implements Brain {
     if (!this.v.disguise) return false;
     this.unhand();
     g.director.unqueue(this);
-    this.v.reveal!(c);
+    this.v.reveal!(c, false);
     c.knockDown(1.4);
     return true;
   }
@@ -444,17 +473,23 @@ export class CustomerBrain implements Brain {
     c.face = g.player.pos;
     if (!c.busy) c.play('twitch');
     if (Math.floor(this.t * 5) !== Math.floor((this.t - g.dt) * 5)) g.store.flicker(0.25);
-    if (this.t > 2.1) {
+    // Seen through, it dithers. Left to choose its moment, it does not.
+    const ambush = !this.obvious && !this.caught;
+    if (this.t > (ambush ? 0.9 : 2.1)) {
       this.unhand();
       g.director.unqueue(this);
-      this.v.reveal!(c);
+      this.v.reveal!(c, ambush);
     }
   }
   scanned() {
     if (this.v.disguise) {
       this.c.say(pick(['PUT THAT AWAY.', 'IT IS LYING. SCAN ME AGAIN. DO NOT SCAN ME AGAIN.']), { mood: 'wrong' });
-      this.expose();
-    } else if (!this.c.talking) this.c.say(pick(['Did you just price-check me?', 'Beep yourself.', 'Rude. How much, though?']));
+      this.expose(true);
+    } else {
+      // Pointing it at everybody is one way to play. It is not a free one.
+      this.patience -= 0.12;
+      if (!this.c.talking) this.c.say(pick(['Did you just price-check me?', 'Beep yourself.', 'Rude. How much, though?']));
+    }
   }
 
   /** Let go of everything being carried. */
@@ -475,14 +510,17 @@ export class CustomerBrain implements Brain {
     if (src === 'world') return;
     if (this.v.disguise) {
       if (this.phase === 'slip') return;
-      c.say('OW. I MEAN. OUCH. AS PEOPLE SAY.', { mood: 'wrong' });
-      this.expose();
+      c.say(this.obvious ? 'OW. I MEAN. OUCH. AS PEOPLE SAY.' : 'Ow! That was... correct.', { mood: 'wrong' });
+      this.expose(true);
       return;
     }
     if (this.phase === 'fight') {
       if (!c.talking && chance(0.3)) this.say('taunt', 'angry');
       return;
     }
+    // One tin that catches the chest and then the chin is still one tin.
+    if (src === 'item' && g.time - this.itemT < 0.6) return;
+    if (src === 'item') this.itemT = g.time;
     this.hits++;
     this.unhand();
     this.patience -= 0.12;
