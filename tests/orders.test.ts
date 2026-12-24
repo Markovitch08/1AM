@@ -54,6 +54,8 @@ describe('grade', () => {
     const good = { ...newStats(), served: 4, scoreSum: 390, damages: 900, monstersOut: 1 };
     expect(grade(good)).toBe('S');
     expect(grade({ ...good, humansOut: 4 })).not.toBe('S');
+    // Levelling the whole shop costs less than one more customer going home unhappy.
+    expect(grade({ ...good, damages: 20000 })).toBe('S');
     expect(grade({ ...newStats(), walkouts: 5 })).toBe('F');
   });
 });

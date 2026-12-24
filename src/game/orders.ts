@@ -176,11 +176,11 @@ export interface NightStats {
 }
 export const newStats = (): NightStats => ({ served: 0, walkouts: 0, scoreSum: 0, pay: 0, tips: 0, damages: 0, humansOut: 0, monstersOut: 0, monstersLeft: 0, playerDowns: 0 });
 
-/** Letter grade. Damage is deliberately cheap: making a mess is the job. */
+/** Letter grade. Damage hardly counts: making a mess is the job. */
 export function grade(s: NightStats): string {
   const total = s.served + s.walkouts + s.humansOut;
   const service = total ? s.scoreSum / total : 60;
-  let v = service + s.monstersOut * 7 - s.monstersLeft * 9 - s.humansOut * 5 - s.playerDowns * 10 - Math.min(12, s.damages / 260);
+  let v = service + s.monstersOut * 7 - s.monstersLeft * 9 - s.humansOut * 5 - s.playerDowns * 10 - Math.min(3, s.damages / 1500);
   v = Math.round(v);
   return v >= 92 ? 'S' : v >= 78 ? 'A' : v >= 62 ? 'B' : v >= 46 ? 'C' : v >= 28 ? 'D' : 'F';
 }

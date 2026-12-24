@@ -341,7 +341,14 @@ export class CustomerBrain implements Brain {
       c.say(this.obvious ? 'WHERE IS THE FOOD PART.' : pick(['Where is my food, though?', 'Nice bell. Is that my dinner?', 'I still need the food part.']));
       return null;
     }
-    const v = judge(this.order, this.order.products, g.stations.scans, plates.map((i) => g.items.parts(i)), this.patience);
+    // What got smashed before it was rung up is nobody's fault, officially: not charged for, and not missed.
+    const wrecked = this.brought.filter((i) => i.gone && i.scannedAt < 0).map((i) => i.def.id);
+    const products = this.order.products.filter((id) => {
+      const k = wrecked.indexOf(id);
+      if (k >= 0) wrecked.splice(k, 1);
+      return k < 0;
+    });
+    const v = judge(this.order, products, g.stations.scans, plates.map((i) => g.items.parts(i)), this.patience);
     const parting = v.remarks.filter((r) => REMARKS[r].length);
     for (const i of [...plates, ...this.brought]) {
       if (i.gone) continue;

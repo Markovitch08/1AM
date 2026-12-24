@@ -83,6 +83,7 @@ export function onContact(a: Ent, b: Ent) {
       h.pulse(s / 7, 50);
     } else if (b.type === 'item') {
       (b.ref as Item).wake();
+      if ((b.ref as Item).def.id === 'radio') g.director.smackRadio();
       (b.ref as Item).nudgedAt = -9;
       (b.ref as Item).notTheirFault = false;
       h.pulse(s / 10, 25);

@@ -11,11 +11,14 @@ export interface Save {
   /** Creature types met, so introductions only happen once. */
   met: string[];
   best: number;
+  /** Wages not yet spent, and what they were spent on. */
+  cash: number;
+  owned: string[];
   /** How often each job has been done properly, so the guide knows when to stop. */
   known: Record<string, number>;
 }
 const KEY = '1am.save';
-export const blank = (): Save => ({ night: 0, grades: [], hard: false, hardGrades: [], grudges: {}, met: [], best: 0, known: {} });
+export const blank = (): Save => ({ night: 0, grades: [], hard: false, hardGrades: [], grudges: {}, met: [], best: 0, cash: 0, owned: [], known: {} });
 
 /** Accepts anything and returns something valid. */
 export function parse(raw: string | null, nights: number): Save {
@@ -31,6 +34,10 @@ export function parse(raw: string | null, nights: number): Save {
     if (o.grudges && typeof o.grudges === 'object') for (const [k, v] of Object.entries(o.grudges)) if (typeof v === 'number') s.grudges[k] = v;
     if (Array.isArray(o.met)) s.met = o.met.filter((x): x is string => typeof x === 'string');
     if (typeof o.best === 'number') s.best = o.best;
+    if (typeof o.cash === 'number' && Number.isFinite(o.cash)) s.cash = Math.max(0, o.cash);
+    if (Array.isArray(o.owned)) s.owned = [...new Set(o.owned.filter((x): x is string => typeof x === 'string'))];
+    // The bat used to come with the job. Whoever has already worked here keeps theirs.
+    else if (s.night > 0) s.owned = ['bat'];
     if (o.known && typeof o.known === 'object') for (const [k, v] of Object.entries(o.known)) if (typeof v === 'number') s.known[k] = v;
   } catch {
     /* Unreadable save: start fresh. */

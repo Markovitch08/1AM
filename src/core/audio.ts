@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { clamp, pick, rand, type V3 } from './util';
+import { Playlist, readAt, songSteps, type Mood, type Track } from './tracks';
+import { chance, clamp, pick, rand, type V3 } from './util';
 
 /** Every sound is synthesised at runtime: no audio files to download, and all of it can be bent when things go wrong. */
 export class Sfx {
@@ -89,6 +90,7 @@ export class Sfx {
     o.type = type;
     o.frequency.setValueAtTime(f0, t);
     o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    v.gain.value = 0;
     v.gain.setValueAtTime(0.0001, t);
     v.gain.linearRampToValueAtTime(vol, t + 0.004);
     v.gain.exponentialRampToValueAtTime(0.0001, t + dur);
@@ -107,6 +109,8 @@ export class Sfx {
     f.frequency.setValueAtTime(f0, t);
     f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
     const v = this.ac.createGain();
+    // Silent until then, or the first sample gets through at full volume and clicks.
+    v.gain.value = 0;
     v.gain.setValueAtTime(vol, t);
     v.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(f).connect(v).connect(dst);
@@ -323,15 +327,34 @@ export class Sfx {
     s.start();
   }
 
-  // ---- The radio. Elevator bossa that sags and sours as `creep` goes up. ----
-  private beat = 0;
-  private nextBeat = 0;
+  // ---- The radio. Everything on it sags and sours as `creep` goes up. ----
+  private list = new Playlist();
+  private at = 0;
+  private nextStep = 0;
+  private mood: Mood = 'shop';
+  private bend = 0;
   private radioNode: PannerNode | null = null;
-  music(p: V3, on: boolean, creep: number) {
+  get playing() {
+    return this.list.now;
+  }
+  /** Turns the dial. */
+  skip(): Track {
+    this.at = 0;
+    if (this.radioNode) for (let i = 0; i < 3; i++) this.hiss(this.radioNode, 'bandpass', rand(900, 2600), rand(600, 3400), 2, 0.12, 0.22, i * 0.09);
+    this.nextStep = this.ready ? this.ac.currentTime + 0.3 : 0;
+    // After one o'clock the usual stations still come in, just not well.
+    return this.list.next(this.mood === 'shop' && this.bend > 0.4 && chance(0.4) ? 'hour' : this.mood);
+  }
+  music(p: V3, on: boolean, creep: number, mood: Mood) {
+    this.bend = creep;
+    if (!this.list.now || mood !== this.mood) {
+      this.mood = mood;
+      this.skip();
+    }
     if (!this.ready) return;
     this.wind.gain.setTargetAtTime(0.015 + creep * 0.07, this.ac.currentTime, 1);
     if (!on) {
-      this.nextBeat = 0;
+      this.nextStep = 0;
       return;
     }
     if (!this.radioNode) {
@@ -342,29 +365,33 @@ export class Sfx {
     this.radioNode.positionY.value = p.y;
     this.radioNode.positionZ.value = p.z;
     const now = this.ac.currentTime;
-    if (this.nextBeat < now) this.nextBeat = now + 0.05;
-    while (this.nextBeat < now + 0.12) {
-      this.step(this.nextBeat - now, creep);
-      this.nextBeat += 0.215 * (1 + creep * 0.75);
-      this.beat++;
+    if (this.nextStep < now) this.nextStep = now + 0.05;
+    while (this.nextStep < now + 0.12) {
+      const t = this.list.now!;
+      // Fights keep their pulse, whatever the time is.
+      const sag = mood === 'shop' ? creep : creep * 0.15;
+      this.step(this.radioNode, t, this.at, this.nextStep - now, sag);
+      this.nextStep += t.step * (1 + sag * 0.75);
+      if (++this.at >= songSteps(t)) this.skip();
     }
   }
-  private step(delay: number, creep: number) {
-    const chords = [
-      [0, 4, 7, 11],
-      [9, 12, 16, 19],
-      [2, 5, 9, 12],
-      [7, 11, 14, 17],
-    ];
-    const b = this.beat % 32;
-    const ch = chords[Math.floor(b / 8)];
+  private step(d: AudioNode, t: Track, at: number, delay: number, creep: number) {
+    const { n, chord, lead } = readAt(t, at);
+    if (n % 2) delay += t.step * t.swing;
+    const v = t.vol;
     const k = 1 - creep * 0.34;
-    const f = (semi: number) => 220 * k * 2 ** ((semi + (creep > 0.4 ? rand(-0.35, 0.35) : 0)) / 12);
-    const d = this.radioNode!;
-    if ([0, 3, 6].includes(b % 8)) for (const s of ch) this.tone(d, 'triangle', f(s), f(s) * (1 - creep * 0.06), 0.26 + creep * 0.3, 0.055, delay);
-    if (b % 4 === 0) this.tone(d, 'sine', f(ch[0] - 12), f(ch[0] - 12), 0.35, 0.16, delay);
-    const tune = [11, -1, 7, 9, -1, 7, 4, -1, 16, -1, 14, 12, -1, 9, -1, 7, 9, -1, 12, -1, 14, 12, 9, -1, 11, 14, -1, 11, 7, -1, -1, -1];
-    if (tune[b] >= 0 && creep < 0.9) this.tone(d, 'square', f(tune[b] + 12), f(tune[b] + 12) * (1 - creep * 0.12), 0.2, 0.03, delay);
-    this.hiss(d, 'highpass', 6500, 6000, 1, 0.03, b % 2 ? 0.05 : 0.09, delay);
+    const f = (semi: number) => t.key * k * 2 ** ((semi + (creep > 0.4 ? rand(-0.35, 0.35) : 0)) / 12);
+    const buzz = (o: OscillatorType) => (o === 'sawtooth' || o === 'square' ? 0.45 : 1);
+    if (t.stab[n] === 'x') for (const s of chord.notes) this.tone(d, t.voices.chord, f(s), f(s) * (1 - creep * 0.06), t.ring + creep * 0.3, 0.055 * buzz(t.voices.chord) * v, delay);
+    const b = t.bass[n];
+    if (b !== '.') {
+      const s = chord.root - 12 + (b === 'f' ? 7 : b === 'o' ? 12 : 0);
+      this.tone(d, t.voices.bass, f(s), f(s), Math.max(0.12, Math.min(0.35, t.step * 1.9)), 0.16 * buzz(t.voices.bass) * v, delay);
+    }
+    if (lead !== null && creep < 0.9) this.tone(d, t.voices.lead, f(lead + 12), f(lead + 12) * (1 - creep * 0.12), t.mood === 'hour' ? 0.9 : 0.2, 0.03 * t.leadVol * v, delay);
+    else if (lead !== null && t.mood === 'hour') this.tone(d, 'sine', f(lead + 12), f(lead + 12) * 0.97, 1.1, 0.07 * v, delay);
+    if (t.kick[n] === 'x') this.tone(d, 'sine', 130 * k, 45 * k, 0.13, 0.2 * v, delay);
+    if (t.snare[n] === 'x') this.hiss(d, 'bandpass', 1900 * k, 1300 * k, 0.8, 0.11, 0.13 * v, delay);
+    if (t.hat[n] === 'x') this.hiss(d, 'highpass', 6500, 6000, 1, 0.03, (n % 2 ? 0.05 : 0.09) * v, delay);
   }
 }

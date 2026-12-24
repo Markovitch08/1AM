@@ -31,7 +31,7 @@ export const NIGHTS: Night[] = [
     call: ['Hey champ, it is Dale. Your manager. We have not met and we never will.', 'Easy job. They put stuff down, you scan it, you hit the bell. Cash goes in the drawer.', 'The gate on the counter is welded shut. Insurance thing. You can hop it. Or not! Haha. Do not worry about it.', 'Oh, and if the clock gets stuck at one, that is normal. Just... keep serving. Bye!'],
     tips: ['Scan items over the red glass', 'Then hit the gold bell'],
     beats: [person('priya', 1), person('tanner', 2), person('gertrude', 1), { t: 'oneam', note: 'The clock has stopped.' }, person('brenda', 2), fake('ghoul', 1)],
-    outro: 'Dale: "Heard you had a visitor. Did you upsell him?"',
+    outro: 'Dale: "Heard you had a visitor. Did you upsell him? Spend your wages on something heavy."',
   },
   {
     title: 'HOT FOOD',

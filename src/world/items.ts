@@ -87,6 +87,8 @@ interface Blob {
   on: boolean;
 }
 const BLOBS = 130;
+/** Where each weapon for sale hangs once it is bought. */
+const PEGS: Record<string, [number, number]> = { bat: [0.12, 1.68], crowbar: [0.12, 1.9], club: [-2.2, 2.08], katana: [-2.2, 1.86], sledge: [-2.2, 1.64] };
 
 /** Out of the fryer and onto the clear bit of counter to its left, not onto the floor. */
 const hop = (p: V3): V3 => ({ x: (-0.12 - p.x) / 0.6 + rand(-0.06, 0.06), y: 2.6, z: (3.62 - p.z) / 0.6 });
@@ -110,6 +112,7 @@ export class Items {
         mesh.setMatrixAt(i, HIDE);
         mesh.setColorAt(i, _c.setHex(0xffffff));
       }
+      mesh.visible = false;
       g.scene.add(mesh);
       this.meshes.set(d.id, mesh);
       this.slots.set(d.id, new Array(d.max).fill(null));
@@ -140,6 +143,7 @@ export class Items {
     const it = new Item(def, i);
     slots[i] = it;
     this.all.push(it);
+    this.meshes.get(id)!.visible = true;
     const rot = o.rot ?? _q.identity();
     const body = g.physics.body(o.pinned ? 'fixed' : 'dynamic', at, rot, (d) => d.setLinearDamping(0.08).setAngularDamping(def.shape.t === 'cyl' ? 1.1 : 0.5).setCcdEnabled(def.mass < 0.6));
     it.ent = g.physics.ent('item', body, it);
@@ -189,8 +193,11 @@ export class Items {
     for (const k of it.stack) this.remove(k);
     if (it.ent) g.physics.remove(it.ent);
     it.ent = null;
-    this.slots.get(it.def.id)![it.slot] = null;
+    const slots = this.slots.get(it.def.id)!;
+    slots[it.slot] = null;
     const m = this.meshes.get(it.def.id)!;
+    // Nothing left to draw: do not spend a draw call on it.
+    m.visible = slots.some((x) => x);
     m.setMatrixAt(it.slot, HIDE);
     m.instanceMatrix.needsUpdate = true;
     if (it.def.id === 'cup') this.hideLiquid(it.slot);
@@ -412,12 +419,18 @@ export class Items {
   cashBurst(p: V3, n: number) {
     for (let i = 0; i < n; i++) {
       const c = this.spawn('cash', { x: p.x + rand(-0.1, 0.1), y: p.y + 0.3 + i * 0.03, z: p.z + rand(-0.1, 0.1) }, { vel: { x: rand(-2.5, 2.5), y: rand(1, 4), z: rand(-2.5, 2.5) } });
-      c.value = 20;
+      // It says it is out of money. It is nearly right.
+      c.value = 2;
     }
   }
 
   // ---- Setup ----
-  restock() {
+  /** Weapons the clerk has paid for, each in its own place on the back wall. */
+  hang(id: string) {
+    const [x, y] = PEGS[id];
+    this.spawn(id, { x, y, z: ROOM.z1 - 0.13 }, { pinned: true, rot: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, -Math.PI / 2)) });
+  }
+  restock(owned: string[]) {
     for (const i of [...this.all]) this.remove(i);
     for (let i = 0; i < BLOBS; i++) this.killBlob(i);
     const shelf = PRODUCTS.filter((p) => p.where === 'shelf');
@@ -449,7 +462,7 @@ export class Items {
     const back = ROOM.z1 - 0.13;
     const flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, -Math.PI / 2));
     this.spawn('fish', { x: 0.12, y: 2.12, z: back }, { pinned: true, rot: flat });
-    this.spawn('bat', { x: 0.12, y: 1.72, z: back }, { pinned: true, rot: flat });
+    for (const id of owned) if (id in PEGS) this.hang(id);
     this.spawn('pan', { x: 1.75, y: 1.75, z: back }, { pinned: true, rot: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, Math.PI)) });
     this.spawn('extinguisher', { x: 2.42, y: 1.45, z: back }, { pinned: true });
     this.spawn('spatula', { x: -1.5, y: TOP + 0.012, z: 3.6 }, { asleep: true, rot: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0.4)) });

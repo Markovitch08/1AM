@@ -4,6 +4,7 @@ import { wrap } from '../core/ui';
 import { chance, clamp, damp, lerp, pick, rand } from '../core/util';
 import type { Character } from '../chars/character';
 import { CustomerBrain } from '../chars/customer';
+import { MonsterBrain } from '../chars/monster';
 import type { Hand } from '../player/hand';
 import type { Item } from '../world/items';
 import { SPOT, TOP } from '../world/layout';
@@ -15,6 +16,7 @@ import { grade, newStats, RECIPES, type NightStats, type RecipeId, type Remark }
 import { LAST, tuning, type Tuning } from './difficulty';
 import { byId, PEOPLE, STRANGERS, type Person } from './people';
 import { better, load, store, type Save } from './save';
+import { buy, canAfford, money, takeHome, WARES } from './shop';
 
 type State = 'title' | 'call' | 'shift' | 'closing' | 'summary' | 'sandbox';
 
@@ -52,6 +54,10 @@ export class Director {
   private lastIncident = 'opening day';
   private koTonight = new Set<string>();
   private closingT = 0;
+  /** What hangs on the wall tonight. */
+  private arsenal: string[] = [];
+  private foughtAt = -99;
+  private smackAt = -9;
   /** How hard everything is right now. */
   tune: Tuning = tuning(0, false);
   /** Strangers seen tonight, extra customers still to come mid-fight, and seconds until the next arrival in one. */
@@ -137,10 +143,46 @@ export class Director {
       { label: '>', sub: 'later night', off: n >= this.save.night, act: () => this.pickNight(n + 1) },
       { label: 'SANDBOX', sub: 'endless, no rules', color: '#c2376e', act: () => this.startSandbox() },
       { label: 'OPTIONS', act: () => this.options(() => this.titleBoard()) },
-      { label: hard ? 'HARD' : 'NORMAL', sub: hard ? 'rushed, outnumbered, lied to' : 'hit to make it hard', color: hard ? '#c3202b' : '#1d5f5a', wide: true, act: () => ((this.save.hard = !hard), store(this.save), this.titleBoard()) },
+      this.shopKey(() => this.titleBoard()),
+      { label: hard ? 'HARD' : 'NORMAL', sub: hard ? 'rushed and lied to' : 'hit to make it hard', color: hard ? '#c3202b' : '#1d5f5a', act: () => ((this.save.hard = !hard), store(this.save), this.titleBoard()) },
     ];
     const { at, yaw } = this.front();
     this.board.show((c, w, h) => this.sign(c, w, h, '1AM MART', ['Night clerk wanted. No experience needed.', g.player.input.xr ? 'Punch a button to clock in.' : 'Click a button to clock in.']), cont, at, yaw);
+  }
+  private shopKey(back: () => void, wide = false): Choice {
+    const s = this.save;
+    return { label: 'WEAPONS', sub: `${money(s.cash)} to spend`, color: canAfford(s) ? '#f3c51b' : undefined, wide, act: () => this.shop(back) };
+  }
+  /** Wages in, blunt objects out. */
+  private shop(back: () => void) {
+    const s = this.save;
+    const { at, yaw } = this.front();
+    const done = s.owned.length >= WARES.length;
+    this.board.show(
+      (c, w, h) => this.sign(c, w, h, 'WEAPONS', [`You have ${money(s.cash)}.`, done ? 'You own all of it. Dale is a little worried.' : 'Yours for good. It hangs on the wall behind the counter.', 'Earn more by putting cash in the drawer.'], '#f3c51b'),
+      [
+        ...WARES.map((w): Choice => {
+          const own = s.owned.includes(w.id);
+          const short = w.price - s.cash;
+          return {
+            label: w.label,
+            sub: own ? 'yours' : short > 0 ? `${money(w.price)}, ${money(short)} short` : `${money(w.price)}, ${w.perk}`,
+            off: own || short > 0,
+            color: '#2c8f86',
+            act: () => {
+              if (!buy(s, w.id)) return;
+              store(s);
+              g.items.hang(w.id);
+              g.sfx.cash(at);
+              this.shop(back);
+            },
+          };
+        }),
+        { label: 'BACK', color: '#ef6a3d', act: back },
+      ],
+      at,
+      yaw,
+    );
   }
   private pickNight(n: number) {
     this.night = clamp(n, 0, this.save.night);
@@ -182,7 +224,7 @@ export class Director {
     this.paused = true;
     const { at, yaw } = this.front();
     this.board.show(
-      (c, w, h) => this.sign(c, w, h, 'ON A BREAK', [`Night ${this.night + 1}: ${this.plan.title}${this.save.hard ? ' (hard)' : ''}`, `Earned so far: $${(this.stats.pay + this.stats.tips).toFixed(2)}`, ...this.plan.tips.map((t) => `${t}.`)]),
+      (c, w, h) => this.sign(c, w, h, 'ON A BREAK', [`Night ${this.night + 1}: ${this.plan.title}${this.save.hard ? ' (hard)' : ''}`, `Earned so far: ${money(this.stats.pay)}`, ...this.plan.tips.map((t) => `${t}.`)]),
       [
         { label: 'BACK TO WORK', color: '#ef6a3d', wide: true, act: () => this.closeMenu() },
         { label: 'OPTIONS', act: () => this.options(() => this.pauseBoard()) },
@@ -235,12 +277,13 @@ export class Director {
     for (const h of g.player.hands) h.let();
     g.store.reset();
     g.fx.clear();
-    g.items.restock();
+    g.items.restock(this.arsenal);
     g.stations.reset();
     for (const c of g.cast.customers) if (c.brain instanceof CustomerBrain) c.brain.leave();
     this.current = null;
   }
-  private reset() {
+  private reset(arsenal = this.save.owned) {
+    this.arsenal = arsenal;
     this.board.hide();
     this.paused = false;
     g.cast.clear();
@@ -282,7 +325,8 @@ export class Director {
     g.sfx.jingle(true);
   }
   startSandbox() {
-    this.reset();
+    // Everything is on the wall here, paid for or not.
+    this.reset(WARES.map((w) => w.id));
     this.state = 'sandbox';
     this.tune = this.sandboxTune(0);
     g.player.toSpawn();
@@ -533,6 +577,12 @@ export class Director {
     this.guide.learned('cash');
     g.ui.announce(`+$${value.toFixed(2)}`, '', 1.1, '#7dffb0');
   }
+  /** Hitting it changes the station, like any good radio. */
+  smackRadio() {
+    if (g.time - this.smackAt < 0.6) return;
+    this.smackAt = g.time;
+    g.ui.announce(g.sfx.skip().name, 'on the radio', 1.8, '#7de3ff');
+  }
   scanned() {}
   picked(_it: Item) {}
   vaulted() {
@@ -588,7 +638,7 @@ export class Director {
   }
   /** The player spotted a good impostor before it was ready. */
   caught() {
-    this.stats.tips += 3;
+    this.stats.pay += 3;
     g.ui.announce('GOOD CATCH', 'That was not a person. $3 bonus.', 2.4, '#7dffb0');
   }
   turnedAway() {
@@ -604,7 +654,7 @@ export class Director {
       this.summary(true);
       return;
     }
-    const stolen = this.state === 'shift' && g.cast.monsters.length ? (this.stats.pay + this.stats.tips) * this.tune.robbed : 0;
+    const stolen = this.state === 'shift' && g.cast.monsters.length ? this.stats.pay * this.tune.robbed : 0;
     this.stats.pay -= stolen;
     if (stolen > 0) this.note('till robbed');
     // Give the player room: whatever flattened them wanders back to the door.
@@ -647,6 +697,10 @@ export class Director {
     this.current = null;
     g.stations.reset();
     const s = this.stats;
+    // Whatever was still lying about on the counter side goes in the drawer.
+    for (const i of g.items.all) if (i.def.id === 'cash' && !i.carrier && i.pos.z > 1.1) s.pay += i.value;
+    const wage = takeHome(s);
+    this.save.cash = Math.round((this.save.cash + wage) * 100) / 100;
     const mark = failed ? 'F' : grade(s);
     const n = this.night;
     const last = n === NIGHTS.length - 1;
@@ -654,60 +708,63 @@ export class Director {
       this.grades[n] = better(this.grades[n], mark);
       this.save.night = Math.max(this.save.night, Math.min(NIGHTS.length - 1, n + 1));
       this.save.best = Math.max(this.save.best, s.pay);
-      store(this.save);
     }
+    store(this.save);
     g.sfx.jingle(!failed);
     g.player.toSpawn();
-    const { at, yaw } = this.front();
     const rows: [string, string][] = [
       ['Served', `${s.served}${s.walkouts ? `  (${s.walkouts} gave up)` : ''}`],
-      ['Cash in the drawer', `$${s.pay.toFixed(2)}`],
       ['Customers knocked out', String(s.humansOut)],
       ['Things that were not customers', String(s.monstersOut)],
-      ['Damages', `-$${s.damages}`],
+      ['Damages', s.damages ? `$${s.damages}, insured` : 'none. Really?'],
+      ['You take home', money(wage)],
     ];
     const next: Choice[] = failed
       ? [{ label: 'TRY AGAIN', color: '#ef6a3d', wide: true, act: () => this.startNight(n) }]
       : last
         ? [{ label: 'SANDBOX', sub: 'it is your store now', color: '#c2376e', wide: true, act: () => this.startSandbox() }]
         : [{ label: `NIGHT ${n + 2}`, sub: NIGHTS[n + 1].title, color: '#ef6a3d', wide: true, act: () => this.startNight(n + 1) }];
-    this.board.show(
-      (c, w, h) => {
-        c.fillStyle = '#fbf6e4';
-        c.fillRect(0, 0, w, h);
-        c.fillStyle = failed ? '#7d141c' : '#1d5f5a';
-        c.fillRect(0, 0, w, 84);
-        c.textBaseline = 'middle';
-        c.fillStyle = '#fff';
-        c.font = '46px Bungee';
-        c.fillText(failed ? 'SHIFT ABANDONED' : last ? 'THE HOUR IS OVER' : `NIGHT ${n + 1} SURVIVED${this.save.hard ? ' (HARD)' : ''}`, 26, 46, w - 60);
-        c.font = '38px VT323';
-        c.fillStyle = '#1b2328';
-        rows.forEach(([a, b], i) => {
-          const y = 122 + i * 42;
+    const receipt = () => {
+      const { at, yaw } = this.front();
+      this.board.show(
+        (c, w, h) => {
+          c.fillStyle = '#fbf6e4';
+          c.fillRect(0, 0, w, h);
+          c.fillStyle = failed ? '#7d141c' : '#1d5f5a';
+          c.fillRect(0, 0, w, 84);
+          c.textBaseline = 'middle';
+          c.fillStyle = '#fff';
+          c.font = '46px Bungee';
+          c.fillText(failed ? 'SHIFT ABANDONED' : last ? 'THE HOUR IS OVER' : `NIGHT ${n + 1} SURVIVED${this.save.hard ? ' (HARD)' : ''}`, 26, 46, w - 60);
+          c.font = '38px VT323';
+          c.fillStyle = '#1b2328';
+          rows.forEach(([a, b], i) => {
+            const y = 118 + i * 38;
+            c.textAlign = 'left';
+            c.fillText(a, 26, y);
+            c.textAlign = 'right';
+            c.fillText(b, w - 210, y);
+          });
+          c.textAlign = 'center';
+          c.fillStyle = '#c3202b';
+          c.font = '150px Bungee';
+          c.save();
+          c.translate(w - 100, 200);
+          c.rotate(-0.14);
+          c.fillText(mark, 0, 0);
+          c.restore();
+          c.fillStyle = '#1b2328';
           c.textAlign = 'left';
-          c.fillText(a, 26, y);
-          c.textAlign = 'right';
-          c.fillText(b, w - 210, y);
-        });
-        c.textAlign = 'center';
-        c.fillStyle = '#c3202b';
-        c.font = '150px Bungee';
-        c.save();
-        c.translate(w - 100, 200);
-        c.rotate(-0.14);
-        c.fillText(mark, 0, 0);
-        c.restore();
-        c.fillStyle = '#1b2328';
-        c.textAlign = 'left';
-        c.font = '600 34px "Barlow Condensed"';
-        const say = failed ? 'Dale: "Take five, champ. Then take it again from the top."' : this.plan.outro;
-        wrap(c, say, w - 52).slice(0, 3).forEach((l, i) => c.fillText(l, 26, 362 + i * 40));
-      },
-      [...next, { label: 'REPLAY', act: () => this.startNight(n) }, { label: 'TITLE', act: () => this.title() }],
-      at,
-      yaw,
-    );
+          c.font = '600 34px "Barlow Condensed"';
+          const say = failed ? 'Dale: "Take five, champ. Then take it again from the top."' : this.plan.outro;
+          wrap(c, say, w - 52).slice(0, 3).forEach((l, i) => c.fillText(l, 26, 366 + i * 40));
+        },
+        [...next, this.shopKey(receipt, true), { label: 'REPLAY', act: () => this.startNight(n) }, { label: 'TITLE', act: () => this.title() }],
+        at,
+        yaw,
+      );
+    };
+    receipt();
   }
 
   /** Fraction of normal speed the world should run at. */
@@ -741,6 +798,9 @@ export class Director {
       g.store.setIncident(min, this.lastIncident);
     }
     const radio = g.items.all.find((i) => i.def.id === 'radio');
-    if (radio) g.sfx.music(radio.pos, !dark, g.store.creep);
+    if (g.cast.monsters.length) this.foughtAt = g.time;
+    // Give it a few seconds after the last one drops, in case there is another behind it.
+    const mood = g.cast.monsters.some((c) => c.brain instanceof MonsterBrain && c.brain.kind === 'boss') ? 'boss' : g.time - this.foughtAt < 4 && this.playing ? 'fight' : 'shop';
+    if (radio) g.sfx.music(radio.pos, !dark, g.store.creep, mood);
   }
 }

@@ -197,6 +197,7 @@ export default [
                 cup.level = 1;
               } else R.slice(1).reduce((y, id) => (item(id, -1.1, y, 1.63).cook = 1.1, run(0.4), y + 0.03), (item(R[0], -1.1, 1.0, 1.63), run(0.4), 1.1));
             }
+            for (const it of c.brought) game.stations.scan(it);
             run(0.2);
             d.bell();
           }
@@ -207,7 +208,7 @@ export default [
           }
           return d.state === 'summary';
         });
-        return { t, state: d.state, stats: d.stats, grade: (hard ? d.save.hardGrades : d.save.grades)[n], other: (hard ? d.save.grades : d.save.hardGrades)[n], taken, peak, overlap, said, board: d.board.open, bad: sane(), beats: [d.beat, d.plan.beats.length] };
+        return { t, cash: d.save.cash, state: d.state, stats: d.stats, grade: (hard ? d.save.hardGrades : d.save.grades)[n], other: (hard ? d.save.grades : d.save.hardGrades)[n], taken, peak, overlap, said, board: d.board.open, bad: sane(), beats: [d.beat, d.plan.beats.length] };
       }, [n, hard]);
       assert(r.t > 0, `stuck in ${r.state} at beat ${r.beats}: ${JSON.stringify(r.stats)}`);
       assert(r.said.includes('1:00 AM'));
@@ -215,7 +216,7 @@ export default [
       assert(r.grade, 'graded');
       assert(!r.other, 'only the report card being played');
       assert.equal(r.bad, '');
-      return `${(r.t / 60).toFixed(1)} min, grade ${r.grade}, served ${r.stats.served}, walkouts ${r.stats.walkouts}, monsters ${r.stats.monstersOut}, damage taken ${r.taken.toFixed(0)}, humans out ${r.stats.humansOut}, most characters ${r.peak}, serving during fights ${r.overlap.toFixed(0)}s`;
+      return `${(r.t / 60).toFixed(1)} min, grade ${r.grade}, took home $${r.cash}, served ${r.stats.served}, walkouts ${r.stats.walkouts}, monsters ${r.stats.monstersOut}, damage taken ${r.taken.toFixed(0)}, humans out ${r.stats.humansOut}, most characters ${r.peak}, serving during fights ${r.overlap.toFixed(0)}s`;
     },
   })),
   {
@@ -240,6 +241,133 @@ export default [
         });
       });
       assert.deepEqual(r, [['patty', 'bun'], ['patty', 'bun']]);
+    },
+  },
+  {
+    name: 'shop: wages buy a bat, it hangs there every night, and it hurts',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = game.director;
+        const press = (label) => {
+          const k = d.board.keys.find((k) => k.choice?.label === label && !k.choice.off);
+          if (!k) return false;
+          k.pop = 0;
+          k.press();
+          run(0.5);
+          return true;
+        };
+        const wall = () => game.items.all.filter((i) => ['bat', 'club', 'crowbar', 'katana', 'sledge'].includes(i.def.id)).map((i) => i.def.id).sort();
+        const out = {};
+        d.startNight(0);
+        run(0.3);
+        out.before = wall();
+        d.openShop('');
+        // The store in ruins, some money in the drawer and a note still on the counter.
+        d.stats.served = 4;
+        d.stats.scoreSum = 380;
+        d.damage(9000, 'Everything');
+        d.bank(18);
+        item('cash', 0.1, 1.05, 1.5).value = 7.5;
+        run(0.2);
+        d.summary(false);
+        run(0.5);
+        out.grade = d.save.grades[0];
+        out.cash = d.save.cash;
+        press('WEAPONS');
+        out.dear = press('SLEDGEHAMMER');
+        out.bought = press('THE BAT');
+        out.twice = press('THE BAT');
+        out.after = [d.save.cash, wall()];
+        press('BACK');
+        out.next = press('NIGHT 2');
+        out.night2 = wall();
+        out.saved = JSON.parse(Object.values({ ...localStorage }).find((x) => x.includes('owned'))).owned;
+        d.startSandbox();
+        d.box.customers = d.box.monsters = false;
+        d.gap = 1e9;
+        run(0.3);
+        out.sandbox = wall();
+        // Every one of them can be taken down and swung.
+        out.hits = out.sandbox.map((id) => {
+          const m = game.cast.monster('ghoul', { x: 0, z: -2 });
+          run(0.5);
+          const it = game.items.all.find((i) => i.def.id === id);
+          const h = game.player.hands[1];
+          h.holdItem(it, true);
+          run(0.2);
+          const hp = m.hp;
+          it.ent.pv.set(0, 0, -6);
+          h.vel.set(0, 0, -6);
+          onContact(it.ent, m.rig.ents ? m.rig.ents[1] : m.ents[1]);
+          const dealt = hp - m.hp;
+          h.let();
+          m.poof(0xffffff);
+          run(0.2);
+          return [id, Math.round(dealt)];
+        });
+        out.bad = sane();
+        return out;
+      });
+      assert.deepEqual(r.before, [], 'no free bat');
+      assert.equal(r.grade, 'S', 'the mess is insured');
+      assert.equal(r.cash, 25.5, 'money in the drawer and on the counter, less nothing');
+      assert.equal(r.dear, false, 'cannot afford it');
+      assert.equal(r.bought, true);
+      assert.equal(r.twice, false, 'already bought');
+      assert.deepEqual(r.after, [5.5, ['bat']]);
+      assert(r.next);
+      assert.deepEqual(r.night2, ['bat']);
+      assert.deepEqual(r.saved, ['bat']);
+      assert.equal(r.sandbox.length, 5, 'sandbox has the lot');
+      for (const [id, dealt] of r.hits) assert(dealt > 8, `${id} did ${dealt}`);
+      assert.equal(r.bad, '');
+      return r.hits.map((h) => h.join(' ')).join(', ');
+    },
+  },
+  {
+    name: 'shop: smashed shopping is not held against you',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = sandbox();
+        const b = d.visit(PEOPLE_BY_ID.tanner, 2, []);
+        run(60, () => d.current === b && b.asked === 2);
+        for (const it of b.brought) game.items.remove(it);
+        const v = b.ring();
+        return { score: v?.score, bill: v?.bill, remarks: v?.remarks };
+      });
+      assert(r.score >= 95, JSON.stringify(r));
+      assert.equal(r.bill, 0);
+    },
+  },
+  {
+    name: 'radio: songs change by themselves, with a smack, and when a fight starts',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = sandbox();
+        game.sfx.start();
+        run(0.5);
+        const heard = new Set();
+        const moods = [game.sfx.playing.mood];
+        for (let i = 0; i < 6; i++) {
+          heard.add(game.sfx.playing.name);
+          run(0.8);
+          d.smackRadio();
+        }
+        const m = game.cast.monster('ghoul', { x: 0, z: -3 });
+        run(0.3);
+        moods.push(game.sfx.playing.mood);
+        m.poof(0xffffff);
+        run(1);
+        moods.push(game.sfx.playing.mood);
+        run(5);
+        moods.push(game.sfx.playing.mood);
+        game.cast.monster('boss', { x: 0, z: -3 });
+        run(0.3);
+        moods.push(game.sfx.playing.mood);
+        return { heard: heard.size, moods };
+      });
+      assert.equal(r.heard, 6);
+      assert.deepEqual(r.moods, ['shop', 'fight', 'fight', 'shop', 'boss']);
     },
   },
   {
@@ -530,9 +658,9 @@ export default [
         // Scanned: a bonus, and time to get ready.
         let [d, b] = go();
         out.eyes = b.c.eyes;
-        const tips = d.stats.tips;
+        const pay = d.stats.pay;
         b.scanned();
-        out.bonus = d.stats.tips - tips;
+        out.bonus = d.stats.pay - pay;
         out.warned = run(5, () => game.cast.monsters.length > 0) > 1.8;
         // Left alone: it picks its moment, and comes straight over.
         [d, b] = go();

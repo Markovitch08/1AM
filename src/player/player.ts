@@ -23,7 +23,7 @@ export interface Settings {
 
 /** Items whose trigger does something. */
 const TOOLS = new Set(['ketchup', 'mustard', 'extinguisher', 'gun']);
-const WEAPONS = new Set(['bat', 'pan', 'fish', 'spatula', 'wetsign', 'beer', 'trash', 'radio']);
+const WEAPONS = new Set(['bat', 'club', 'crowbar', 'katana', 'sledge', 'pan', 'fish', 'spatula', 'wetsign', 'beer', 'trash', 'radio']);
 
 export class Player {
   rig = new THREE.Group();
