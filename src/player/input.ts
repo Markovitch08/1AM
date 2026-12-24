@@ -67,7 +67,8 @@ export class Input {
       if (!this.locked) this.keys.clear();
     });
     addEventListener('mousemove', (e) => {
-      if (!this.locked) return;
+      // Browsers sometimes report a huge bogus jump while the pointer is locked.
+      if (!this.locked || Math.abs(e.movementX) > 250 || Math.abs(e.movementY) > 250) return;
       this.yaw -= e.movementX * 0.0022;
       this.pitch = clamp(this.pitch - e.movementY * 0.0022, -1.45, 1.4);
     });
@@ -108,7 +109,12 @@ export class Input {
     let sprint = false;
     let jump = false;
     let menu = false;
-    for (const h of this.hands) h.tracked = false;
+    const trig = this.hands.map((h) => h.trig);
+    for (const h of this.hands) {
+      h.tracked = false;
+      // A controller that drops out must not leave its trigger stuck on.
+      h.trig = h.trigDown = h.gripDown = h.gripUp = false;
+    }
     for (const src of frame.session.inputSources) {
       const side = src.handedness === 'left' ? 0 : src.handedness === 'right' ? 1 : -1;
       if (side < 0) continue;
@@ -125,7 +131,7 @@ export class Input {
       if (!pad) continue;
       const b = (i: number) => pad.buttons[i]?.value ?? 0;
       // Hysteresis so a tired squeeze does not drop things.
-      this.press(h, b(1) > (h.grip ? 0.25 : 0.55), b(0) > (h.trig ? 0.25 : 0.5));
+      this.press(h, b(1) > (h.grip ? 0.25 : 0.55), b(0) > (trig[side] ? 0.25 : 0.5), trig[side]);
       h.squeeze = b(1);
       // A finger lifted off the trigger points, which is how people press buttons.
       h.pull = Math.max(b(0), pad.buttons[0]?.touched ? 0.3 + 0.6 * b(1) : 0);
@@ -151,10 +157,10 @@ export class Input {
     this.menuWas = menu;
   }
 
-  private press(h: HandIn, grip: boolean, trig: boolean) {
+  private press(h: HandIn, grip: boolean, trig: boolean, trigWas: boolean) {
     h.gripDown = grip && !h.grip;
     h.gripUp = !grip && h.grip;
-    h.trigDown = trig && !h.trig;
+    h.trigDown = trig && !trigWas;
     h.grip = grip;
     h.trig = trig;
   }

@@ -30,6 +30,8 @@ export class MonsterBrain implements Brain {
     });
   }
 
+  private lookT = 0;
+  private shutOut = false;
   think(dt: number) {
     const { c, m } = this;
     this.t += dt;
@@ -39,7 +41,11 @@ export class MonsterBrain implements Brain {
       return;
     }
     // Locked out: go through the door instead of around it.
-    if (c.pos.z < -5 && !c.canReach({ x: 0, z: -4 })) {
+    if (c.pos.z < -5 && (this.lookT -= dt) <= 0) {
+      this.lookT = 0.5;
+      this.shutOut = !c.canReach({ x: 0, z: -4 });
+    }
+    if (c.pos.z < -5 && this.shutOut) {
       c.goTo({ x: 0, z: -5.5 });
       if (c.near({ x: 0, z: -5.5 }, 0.8)) {
         c.face = { x: 0, y: 1, z: 0 };

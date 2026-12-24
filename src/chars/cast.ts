@@ -110,6 +110,7 @@ export class Cast {
   }
 
   clear() {
+    for (const h of g.player.hands) if (h.grip?.t === 'char') h.let();
     for (const c of this.active) c.dispose();
     this.active = [];
     this.doomed.clear();

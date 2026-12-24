@@ -281,7 +281,11 @@ export class Rig {
     g.items.dropBlobsOn(new Set(this.bones.map((b) => b.matrixWorld)));
     for (const e of this.ents) g.physics.remove(e);
     g.scene.remove(this.mesh);
-    if (this.eyes) g.scene.remove(this.eyes);
+    if (this.eyes) {
+      g.scene.remove(this.eyes);
+      this.eyes.geometry.dispose();
+      (this.eyes.material as THREE.Material).dispose();
+    }
     this.mesh.geometry.dispose();
     this.mesh.skeleton.dispose();
     this.mat.dispose();

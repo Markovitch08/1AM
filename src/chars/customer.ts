@@ -99,6 +99,12 @@ export class CustomerBrain implements Brain {
   think(dt: number) {
     const { c } = this;
     this.t += dt;
+    const shopping = this.phase === 'enter' || this.phase === 'browse' || this.phase === 'queue';
+    if (shopping && c.inPit) {
+      // Somebody put them behind the counter.
+      if (!c.busy) c.jump({ x: clamp(c.pos.x, -1.8, 1.8), z: 0.8 });
+      return;
+    }
     switch (this.phase) {
       case 'enter': {
         const inside = { x: rand(-0.3, 0.3), z: -4.3 };
@@ -109,7 +115,7 @@ export class CustomerBrain implements Brain {
         } else if (c.pos.z > -4.75) {
           g.sfx.chime({ x: 0, y: 2.2, z: -4.8 }, g.store.creep);
           this.startShopping();
-        }
+        } else if (this.t > 45) this.giveUp();
         break;
       }
       case 'locked':
@@ -123,7 +129,10 @@ export class CustomerBrain implements Brain {
         const q = QUEUE[clamp(i, 0, QUEUE.length - 1)];
         c.goTo(q);
         c.face = c.near(q, 0.3) ? { x: 0, y: 0, z: 3 } : null;
-        if (i === 0 && c.near(q, 0.22)) this.arrive();
+        if (i === 0) this.stuck += dt;
+        // Close enough will do if there is a fridge lying on the spot.
+        if (i === 0 && (c.near(q, 0.22) || (this.stuck > 7 && c.near(q, 0.9)))) this.arrive();
+        else if (this.stuck > 25) this.giveUp();
         else if (c.near(q, 0.4)) this.chatter(dt, 0.5);
         break;
       }
@@ -274,11 +283,15 @@ export class CustomerBrain implements Brain {
     }
     this.chatter(dt, 1);
     if (this.patience <= 0) {
-      this.say('walkout', 'angry');
-      g.director.walkout();
       if (this.v.person?.kind === 'rude' && chance(0.6)) this.sweep();
-      this.leave();
+      this.giveUp();
     }
+  }
+  private stuck = 0;
+  private giveUp() {
+    this.say('walkout', 'angry');
+    if (!this.v.disguise) g.director.walkout();
+    this.leave();
   }
   private chatter(dt: number, k: number) {
     this.idle -= dt * k;
@@ -416,6 +429,15 @@ export class CustomerBrain implements Brain {
     if (!this.v.disguise || this.phase === 'slip') return;
     this.c.play('twitch');
     this.go('slip');
+  }
+  lastStand() {
+    const { c } = this;
+    if (!this.v.disguise) return false;
+    this.unhand();
+    g.director.unqueue(this);
+    this.v.reveal!(c);
+    c.knockDown(1.4);
+    return true;
   }
   private slip() {
     const { c } = this;

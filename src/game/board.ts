@@ -103,7 +103,8 @@ export class Board {
   readonly root = new THREE.Group();
   private keys: Key[] = [];
   private sign = new Panel(0.98, 0.62, 784, 496);
-  private born = 0;
+  /** Seconds on show. Its own clock, because the game's stops while paused. */
+  private age = 0;
   open = false;
   constructor() {
     this.root.visible = false;
@@ -117,7 +118,7 @@ export class Board {
 
   show(draw: Draw, choices: Choice[], at: THREE.Vector3, yaw: number, cols = 2) {
     this.open = true;
-    this.born = g.time;
+    this.age = 0;
     this.root.visible = true;
     this.root.position.copy(at);
     this.root.rotation.set(0, yaw, 0);
@@ -151,7 +152,7 @@ export class Board {
   touch(h: Hand) {
     if (!this.open) return;
     this.inv.copy(this.root.matrixWorld).invert();
-    for (const k of [...this.keys]) if (this.open) k.touch(h, this.inv, g.time - this.born);
+    for (const k of [...this.keys]) if (this.open) k.touch(h, this.inv, this.age);
   }
   private ray = new THREE.Raycaster();
   pick(o: THREE.Vector3, d: THREE.Vector3): Key | null {
@@ -168,6 +169,7 @@ export class Board {
     return null;
   }
   update(dt: number) {
+    this.age += dt;
     if (this.open) for (const k of this.keys) k.update(dt);
   }
 }

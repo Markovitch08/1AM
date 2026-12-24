@@ -207,6 +207,120 @@ export default [
     },
   })),
   {
+    name: 'regress: body vanishes from a moving hand',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = sandbox();
+        const h = game.player.hands[1];
+        const grab = () => {
+          const c = d.visit(PEOPLE_BY_ID.chad, 0, []).c;
+          run(0.2);
+          h.holdChar(c, 0, c.rig.pos[0]);
+          h.vel.set(0, 0, -4);
+          return c;
+        };
+        // Despawned while being swung about.
+        grab().poof(0xffffff);
+        h.drive(1 / 72);
+        run(0.3);
+        // Everyone cleared away while one of them is in hand, straight into a new night.
+        grab();
+        d.startNight(0);
+        run(0.5);
+        return { grip: h.grip, bad: sane() };
+      });
+      assert.equal(r.grip, null);
+      assert.equal(r.bad, '');
+    },
+  },
+  {
+    name: 'regress: customer dropped behind the counter climbs back out',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = sandbox();
+        game.player.rig.position.set(-1.6, 0, 3);
+        const b = d.visit(PEOPLE_BY_ID.priya, 1, []);
+        run(3);
+        b.c.pos.set(0.6, 0, 2.7);
+        b.c.morph(b.c.rig.look, {});
+        const served = run(60, () => b.phase === 'wait' && !b.c.inPit);
+        return { served, phase: b.phase };
+      });
+      assert(r.served > 0, `stuck in ${r.phase}`);
+    },
+  },
+  {
+    name: 'regress: a queue that cannot move gives up',
+    run: async (page) => {
+      const gone = await page.evaluate(() => {
+        const d = sandbox();
+        const b = d.visit(PEOPLE_BY_ID.priya, 0, ['coffee']);
+        run(30, () => b.phase === 'queue');
+        // Hold them off the front spot, the way a fridge on the floor would.
+        const near = b.c.near.bind(b.c);
+        b.c.near = (q, r) => r !== 0.22 && near(q, r);
+        return run(200, () => b.phase === 'leave');
+      });
+      assert(gone > 0, 'still queueing');
+    },
+  },
+  {
+    name: 'regress: one-hit disguise is revealed, not left as a corpse',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = sandbox();
+        const b = game.cast.impostor('ghoul', 0, ['hotdog']);
+        run(60, () => d.current === b);
+        b.c.hit(1, 80, { x: 0, y: 0.1, z: -1 }, 1.2, 'item');
+        run(0.5);
+        return { name: b.c.name, monsters: game.cast.monsters.length, current: d.current };
+      });
+      assert.equal(r.name, 'GHOUL');
+      assert.equal(r.monsters, 1);
+      assert.equal(r.current, null);
+    },
+  },
+  {
+    name: 'regress: nothing left floating after a customer goes',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const d = sandbox();
+        const b = d.visit(PEOPLE_BY_ID.priya, 1, []);
+        run(60, () => d.current === b && b.asked === 2);
+        d.bell();
+        run(60, () => !b.c.alive);
+        const bags = game.items.all.filter((i) => i.def.id === 'bag').length;
+        const c = d.visit(PEOPLE_BY_ID.tanner, 2, []);
+        run(60, () => c.bag.length > 0);
+        game.cast.clear();
+        return { bags, carried: game.items.all.filter((i) => i.carrier).length };
+      });
+      assert.deepEqual(r, { bags: 0, carried: 0 });
+    },
+  },
+  {
+    name: 'regress: leaving the page stops the shift',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        game.director.startNight(4);
+        game.director.state = 'shift';
+        run(1);
+        game.director.blackUntil = game.time + 5;
+        const t = game.time;
+        document.getElementById('landing').hidden = false;
+        run(10);
+        const idle = game.time - t;
+        document.getElementById('landing').hidden = true;
+        game.director.toggleMenu();
+        run(10);
+        return { idle, paused: game.time - t, dark: game.time < game.director.blackUntil };
+      });
+      assert.equal(r.idle, 0);
+      assert.equal(r.paused, 0);
+      assert(r.dark, 'blackout waited out in the menu');
+    },
+  },
+  {
     name: 'sandbox soak: ten minutes left alone',
     run: async (page) => {
       const r = await page.evaluate(() => {
@@ -225,6 +339,78 @@ export default [
       assert(r.peak < 700, `${r.peak} bodies`);
       assert.equal(r.bad, '');
       return `${r.seen.length} characters, peak ${r.peak} bodies`;
+    },
+  },
+  {
+    name: 'xr regress: release while paused, dropped controller, back into VR',
+    xr: true,
+    run: async (page) => {
+      const enter = async () => {
+        await page.click('#vr');
+        await page.waitForFunction(() => window.game.renderer.xr.isPresenting && document.getElementById('landing').hidden, null, { timeout: 30000 });
+      };
+      await enter();
+      const r = await page.evaluate(async () => {
+        const g = window.game;
+        const p = g.player;
+        const frames = async (n) => {
+          for (let i = 0; i < n; i++) await new Promise((ok) => g.renderer.xr.getSession().requestAnimationFrame(ok));
+        };
+        const right = device.controllers.right;
+        device.position.set(0, 1.65, 0);
+        await frames(12);
+        g.director.startNight(0);
+        await frames(5);
+        const out = {};
+
+        // Hold something, pause, let go during the pause, carry on.
+        const it = g.items.spawn('bat', p.hands[1].pos.clone());
+        right.updateButtonValue('squeeze', 1);
+        await frames(4);
+        p.hands[1].holdItem(it, true);
+        out.held = !!p.hands[1].grip;
+        g.director.toggleMenu();
+        await frames(4);
+        right.updateButtonValue('squeeze', 0);
+        await frames(4);
+        out.whilePaused = g.director.timeScale();
+        g.director.toggleMenu();
+        await frames(4);
+        out.stillHeld = !!p.hands[1].grip;
+
+        // One pull of the trigger is one press, however long it is held.
+        let downs = 0;
+        right.updateButtonValue('trigger', 1);
+        for (let i = 0; i < 12; i++) {
+          await frames(1);
+          if (p.input.hands[1].trigDown) downs++;
+        }
+        out.trig = p.input.hands[1].trig;
+        out.repeats = downs > 1;
+        right.connected = false;
+        await frames(4);
+        out.afterDrop = p.input.hands[1].trig;
+        right.connected = true;
+        right.updateButtonValue('trigger', 0);
+        await frames(4);
+
+        p.rig.position.x += 1.2;
+        await frames(4);
+        window.stood = { x: p.pos.x, z: p.pos.z };
+        await g.renderer.xr.getSession().end();
+        return out;
+      });
+      assert.deepEqual(r, { held: true, whilePaused: 0, stillHeld: false, trig: true, repeats: false, afterDrop: false });
+      assert.equal(await page.isVisible('#landing'), true);
+      // The headset comes back a metre away from where it left.
+      await page.evaluate(() => device.position.set(0.9, 1.65, 0.4));
+      await enter();
+      const moved = await page.evaluate(async () => {
+        const g = window.game;
+        for (let i = 0; i < 20; i++) await new Promise((ok) => g.renderer.xr.getSession().requestAnimationFrame(ok));
+        return Math.hypot(g.player.pos.x - stood.x, g.player.pos.z - stood.z);
+      });
+      assert(moved < 0.1, `came back ${moved.toFixed(2)} m from where they stood`);
     },
   },
   {

@@ -146,6 +146,7 @@ export class Furn {
     this.loose = true;
     const b = this.ent.body;
     b.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    g.physics.retype(this.ent);
     if (!vel) return;
     b.setLinvel({ x: vel.x * 0.14, y: 0.2, z: vel.z * 0.14 }, true);
     b.setAngvel({ x: vel.z * 0.24, y: 0, z: -vel.x * 0.24 }, true);

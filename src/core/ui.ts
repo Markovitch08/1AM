@@ -177,7 +177,7 @@ export class Ui {
       m.rotation.y = Math.atan2(cam.x - m.position.x, cam.z - m.position.z);
     }
     const bm = this.banner.mesh;
-    bm.visible = g.time < this.bannerUntil;
+    bm.visible = g.time < this.bannerUntil && !g.director.board.open;
     if (bm.visible) {
       this.f.copy(g.player.forward).setY(0).normalize();
       this.v.copy(cam).addScaledVector(this.f, 1.7);

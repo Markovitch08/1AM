@@ -6,6 +6,8 @@ A WebXR night shift. You are the only clerk at a convenience store. Ring people 
 
 Built for Quest 3 and 3S in the headset's own browser. It also runs on a computer with mouse and keyboard.
 
+![Big Doug waiting for a burger on the order mat](docs/burger.jpg)
+
 ## Playing
 
 **Story** is seven nights. Your manager phones, customers arrive, the clock stops, and somebody in the queue is not a customer. Each night adds something: hot food, ghosts, the security monitor, blackouts, copycats, and the Regional Manager.
@@ -48,7 +50,7 @@ npm test
 npm run build && npm run test:e2e
 ```
 
-The first runs the rules (orders, grading, saves, night scripts, pathfinding). The second plays the built game in headless Chromium, including every story night and a session on an emulated Quest 3. It needs Playwright (`npm install --no-save playwright && npx playwright install chromium`).
+The first runs the rules (orders, grading, saves, night scripts, pathfinding). The second plays the built game in headless Chromium, including every story night and a session on an emulated Quest 3. The game has not yet been tested on a physical headset. The end-to-end tests need Playwright (`npm install --no-save playwright && npx playwright install chromium`).
 
 Add `?debug` to the address for `window.game`, and `?low` to force the headset graphics profile on a computer.
 

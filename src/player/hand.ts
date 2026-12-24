@@ -272,6 +272,9 @@ export class Hand {
   /** Paused: show the hand where it really is without touching the simulation. */
   ghost(dt: number) {
     this.pos.copy(this.target);
+    // Whatever the hand did during the pause was not a punch.
+    this.hist.length = 0;
+    this.vel.set(0, 0, 0);
     this.fingers(dt);
     if (!this.grip) {
       this.model.position.copy(this.target);

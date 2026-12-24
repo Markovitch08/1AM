@@ -55,12 +55,14 @@ export class Director {
   }
 
   // ---- Menus ----
-  private front(dist = 0.62) {
+  /** Where a menu goes: arm's length in VR, further off on a flat screen so all of it fits. */
+  private front() {
+    const xr = g.player.input.xr;
     const f = g.player.forward.clone().setY(0);
     if (f.lengthSq() < 0.01) f.set(0, 0, -1);
     f.normalize();
-    const at = g.player.head.clone().addScaledVector(f, dist);
-    at.y = clamp(g.player.head.y - 0.42, 0.85, 1.5);
+    const at = g.player.head.clone().addScaledVector(f, xr ? 0.62 : 1.15);
+    at.y = xr ? clamp(g.player.head.y - 0.42, 0.85, 1.5) : 1.42;
     return { at, yaw: Math.atan2(-f.x, -f.z) };
   }
   private sign(c: CanvasRenderingContext2D, w: number, h: number, title: string, lines: string[], color = '#ef6a3d') {

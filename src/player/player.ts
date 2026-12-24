@@ -126,6 +126,18 @@ export class Player {
     this.pose();
     this.warp();
   }
+  /** Coming back from the landing page, possibly in or out of a headset: stand where we were standing. */
+  resume() {
+    const { x, z } = this.pos;
+    if (!this.input.xr) this.input.yaw = this.yaw;
+    this.rig.position.y = this.settings.height;
+    this.vault = null;
+    this.pose();
+    this.rig.position.x += x - this.pos.x;
+    this.rig.position.z += z - this.pos.z;
+    this.pose();
+    this.warp();
+  }
   private warp() {
     this.handTargets(0.016);
     for (const h of this.hands) h.warp();
@@ -352,6 +364,8 @@ export class Player {
       const gp = h.grip;
       const weapon = gp?.t === 'item' && WEAPONS.has(gp.item.def.id);
       const p = _v.set(sx * 0.25, -0.3 + Math.sin(g.time * 2 + s) * 0.006, -0.46);
+      // Out of the way of the menu.
+      if (g.director.board.open) p.y -= 0.22;
       _e.set(0.35, sx * 0.12, sx * -0.1);
       const out = t < 0.1 ? t / 0.1 : Math.max(0, 1 - (t - 0.1) / 0.2);
       if (gp?.t === 'char') p.set(sx * 0.12, -0.12, -0.72);
@@ -429,7 +443,8 @@ export class Player {
       this.hands.forEach((h, s) => {
         const src = i.hands[s];
         if (src.gripDown && !h.grip) h.grab();
-        else if (src.gripUp && h.grip) h.let();
+        // Not just on the release frame: that can happen while paused.
+        else if (!src.grip && h.grip) h.let();
         const gp = h.grip;
         if (src.trig && gp?.t === 'item' && TOOLS.has(gp.item.def.id)) {
           g.stations.useTool(gp.item, src.trigDown, this.aimOf(gp.item, h), dt);

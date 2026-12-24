@@ -37,6 +37,16 @@ export function onContact(a: Ent, b: Ent) {
       g.sfx.punch(c.rig.pos[a.part], s / 7);
       return;
     }
+    if (b.type === 'furn' && !c.flying) {
+      // The scenery coming to them.
+      velocityAt(b, c.rig.pos[a.part], _a);
+      const fall = _a.length();
+      if (fall > 1.6 && c.hit(a.part, clamp(fall * 7, 8, 30), _a.clone(), fall / 3, 'item')) {
+        c.knockDown(1.8);
+        g.sfx.punch(c.rig.pos[a.part], 1);
+        return;
+      }
+    }
     // Into the scenery.
     const s = a.pv.length();
     if (s < 2.4 || (c.body === 'up' && !c.flying)) return;

@@ -20,6 +20,8 @@ export interface Brain {
   grabbed(): void;
   sauced?(id: string): void;
   scanned?(): void;
+  /** Out of health. Return true to refuse to go down as this character. */
+  lastStand?(): boolean;
 }
 
 export interface CharSpec {
@@ -224,6 +226,7 @@ export class Character {
     this.hp -= dmg;
     this.stun += dmg;
     if (this.hp <= 0) {
+      if (this.brain.lastStand?.()) return true;
       this.knockOut(_v, strong);
       return true;
     }
@@ -245,6 +248,7 @@ export class Character {
   }
   private knockOut(dir: THREE.Vector3, power: number) {
     this.body = 'out';
+    this.emptyHands();
     this.act = 'none';
     this.hop = null;
     this.rig.muscle.fill(0);
@@ -282,7 +286,8 @@ export class Character {
   }
   letGo(v: THREE.Vector3 | null) {
     this.held = 0;
-    if (!v) return;
+    // The body may already be gone: popped, or swept up between nights.
+    if (!v || !this.alive || !this.rig.live) return;
     // Thrown: the whole body leaves with the hand, with cartoon strength behind it.
     const k = clamp(v.length() * 1.75, 0, 13.5);
     _v.copy(v).setLength(k);
@@ -470,13 +475,24 @@ export class Character {
     const part = left ? P.LAL : P.LAR;
     const d = this.rig.dims;
     const off = new THREE.Matrix4().makeTranslation(0, -d.la / 2 - 0.05, 0.05);
-    g.items.carry(it, (m) => m.multiplyMatrices(this.rig.bones[part].matrixWorld, off));
+    const hold = (m: THREE.Matrix4) => m.multiplyMatrices(this.rig.bones[part].matrixWorld, off);
+    g.items.carry(it, hold);
+    this.carrying.set(it, hold);
+  }
+  private carrying = new Map<Item, Item['carrier']>();
+  /** Drop whatever is still in either hand. */
+  private emptyHands() {
+    for (const [it, hold] of this.carrying) if (!it.gone && it.carrier === hold) g.items.release(it, it.pos.clone());
+    this.carrying.clear();
   }
 
   dispose() {
     if (!this.alive) return;
     this.alive = false;
     g.ui.hush(this);
+    // The shopping bag goes home with them; stock stays in the store.
+    for (const it of this.carrying.keys()) if (it.def.id === 'bag' && it.carrier && !it.gone) g.items.remove(it);
+    this.emptyHands();
     this.rig.dispose();
   }
   /** Pop out of existence in a cloud. */

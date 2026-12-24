@@ -122,6 +122,7 @@ async function enterVR() {
     s.addEventListener('end', () => {
       vrBtn.disabled = false;
       landing.hidden = false;
+      g.sfx.sleep();
       vrBtn.textContent = 'Back into VR';
       g.camera.position.set(0, 1.62, 0);
     });
@@ -144,7 +145,7 @@ function begin() {
   if (!started) {
     started = true;
     g.director.title();
-  }
+  } else g.player.resume();
   landing.hidden = true;
   hud.hidden = g.renderer.xr.isPresenting;
 }
@@ -154,6 +155,7 @@ document.addEventListener('pointerlockchange', () => {
   if (!document.pointerLockElement && started && !g.renderer.xr.isPresenting && !params.has('nolock')) {
     landing.hidden = false;
     flatBtn.textContent = 'Resume';
+    g.sfx.sleep();
   }
 });
 
@@ -177,6 +179,11 @@ function frame(now: number, xr?: XRFrame) {
 function step(real: number, xr?: XRFrame) {
   const p = g.player;
   p.input.read(xr);
+  // The landing page is up over a game in progress, or VR is still settling after it: hold everything.
+  if (started && (!landing.hidden || pendingBegin > 0)) {
+    p.input.flush();
+    return;
+  }
   // Attract mode: a slow look around the shop behind the landing page.
   if (!started && !p.input.xr) {
     p.input.yaw = -0.55 + Math.sin(g.time * 0.13) * 0.16;
@@ -194,7 +201,6 @@ function step(real: number, xr?: XRFrame) {
   if (scale === 0) {
     // Paused: hands still move so the menu can be pressed.
     g.dt = 1 / 72;
-    g.time += real;
     p.control = false;
     p.menuOnly(real);
     g.director.update(0, real);

@@ -31,6 +31,11 @@ export class Sfx {
     void this.ac.resume();
   }
 
+  /** Everything goes quiet until `start` is called again. */
+  sleep() {
+    if (this.ready) void this.ac.suspend();
+  }
+
   setVolume(v: number) {
     this.volume = v;
     if (this.ready) this.out.gain.setTargetAtTime(v, this.ac.currentTime, 0.05);
