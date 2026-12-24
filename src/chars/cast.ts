@@ -8,7 +8,10 @@ import { byId, type Person } from '../game/people';
 import type { Pt } from '../world/nav';
 import { Character } from './character';
 import { CustomerBrain } from './customer';
+import type { Look } from './look';
 import { MonsterBrain } from './monster';
+
+const lookOf = (m: { look: Look; other?: Look }) => (m.other && chance(0.5) ? m.other : m.look);
 
 /** Everyone currently in the world, and how they get in and out of it. */
 export class Cast {
@@ -65,7 +68,7 @@ export class Cast {
     const p = c.rig.pos[0].clone();
     g.fx.emit('smoke', p, 18, 0x2a2030, 2);
     g.fx.emit('goo', p, 14, m.goo, 2.4);
-    const look = id === 'copycat' ? { ...c.rig.look, face: 'blank' as const, skin: m.look.skin, claws: false, beard: false, moustache: false, ooze: m.look.ooze } : m.look;
+    const look = id === 'copycat' ? { ...c.rig.look, blank: true } : lookOf(m);
     c.morph(look, { name: m.title, hp: m.hp, speed: m.speed, pitch: m.pitch, stance: m.stance });
     this.arm(c, id, ambush);
     g.store.flicker(1);
@@ -93,7 +96,7 @@ export class Cast {
     if (s < 0) return null;
     const m = MONSTERS[id];
     const p = at ?? this.door();
-    const c = new Character(s, { name: m.title, look: m.look, human: false, hp: m.hp, speed: m.speed, pitch: m.pitch, stance: m.stance }, p, 0, true);
+    const c = new Character(s, { name: m.title, look: lookOf(m), human: false, hp: m.hp, speed: m.speed, pitch: m.pitch, stance: m.stance }, p, 0, true);
     this.active.push(c);
     this.arm(c, id);
     if (at) g.fx.emit('smoke', { x: p.x, y: 0.6, z: p.z }, 10, 0x2a2030, 1.6);

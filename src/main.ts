@@ -15,6 +15,7 @@ import { Cast } from './chars/cast';
 import { onContact } from './chars/combat';
 import { Director } from './game/director';
 import { PEOPLE } from './game/people';
+import { loadCast } from './chars/body';
 import { loadHands } from './player/handmodel';
 import { Player } from './player/player';
 import { Items } from './world/items';
@@ -40,6 +41,7 @@ async function boot() {
   await Promise.all([
     Physics.init(),
     loadHands(),
+    loadCast(),
     ...['40px Bungee', '40px VT323', '600 40px "Barlow Condensed"'].map((f) => document.fonts.load(f, 'ABCabc123$')),
   ]);
 

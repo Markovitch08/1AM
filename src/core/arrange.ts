@@ -5,7 +5,7 @@ export interface Box {
   w: number;
   h: number;
 }
-const GAP = 0.02;
+export const GAP = 0.03;
 
 export const overlaps = (p: Box, q: Box, gap = 0) => Math.abs(p.a - q.a) < p.w + q.w + gap && Math.abs(p.y - q.y) < p.h + q.h + gap;
 

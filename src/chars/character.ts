@@ -527,7 +527,7 @@ export class Character {
     // Bruises come up as they take a beating, and stay.
     const left = this.hp / this.maxHp;
     this.battered = Math.max(this.battered, left > 0.8 ? 0 : left > 0.55 ? 1 : left > 0.28 ? 2 : 3);
-    this.rig.setFace(e, this.blinkT < 0, this.battered);
+    this.rig.skin.face(e, this.blinkT < 0, this.battered);
   }
 
   /** Attach an item to a hand (right by default). */

@@ -2,7 +2,7 @@
 
 A WebXR night shift. You are the only clerk at a convenience store. Ring people up, cook them something, and deal with whatever comes in once the clock sticks at 1:00.
 
-![Swinging a bat at a ghoul between the shelves](docs/fight.jpg)
+![A ghoul and a man in a bear suit attack between the shelves](docs/fight.jpg)
 
 Built for Quest 3 and 3S in the headset's own browser. It also runs on a computer with mouse and keyboard.
 
@@ -78,6 +78,8 @@ Add `?debug` to the address for `window.game`, and `?low` to force the headset g
 New customers go in `src/game/people.ts`, monsters in `src/game/monsters.ts` and nights in `src/game/nights.ts`. Every per-night and Hard mode number is in `src/game/difficulty.ts`.
 
 ## Credits
+
+The people and monsters are from ["Characters_ Extras"](https://sketchfab.com/3d-models/characters--extras-f2b0b976ecdd47b49254b512c7f152b3) by [Elbolillo](https://sketchfab.com/Elbolilloduro), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: rigged so they can move, resized, textures compressed, stains recoloured from red, and blinking, talking, bruises and blank faces drawn on in a shader. `tools/rig_cast.py` turns the original download into `src/assets/cast.glb`.
 
 The player's hands are ["Free Pack - VR Hands (Rigged)"](https://sketchfab.com/3d-models/free-pack-vr-hands-rigged-b3b8309e59c748e3956531c8f57dd233) by [PolyOne Studio](https://sketchfab.com/polyone), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: texture reduced to 1024 px, idle animation removed, finger poses made in code, arm trimmed at the wrist, sleeves added.
 

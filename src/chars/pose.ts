@@ -10,6 +10,8 @@ export interface Pose {
   nod: number;
   look: number;
   tilt: number;
+  /** How far the arms swing in towards each other: at 1 the fists meet. */
+  meet: number;
   armL: [number, number, number];
   armR: [number, number, number];
   legL: [number, number];
@@ -21,7 +23,7 @@ export const ACT_TIME: Record<Act, number> = { none: 0, jab: 0.95, hook: 1.1, sl
 /** When, as a fraction of the action, a melee swing connects. */
 export const STRIKE: Partial<Record<Act, [number, number]>> = { jab: [0.5, 0.68], hook: [0.5, 0.7], slam: [0.5, 0.72], gut: [0.5, 0.7], backhand: [0.48, 0.7], lunge: [0.46, 0.7] };
 
-export const newPose = (): Pose => ({ lift: 0, shift: 0, lean: 0, twist: 0, roll: 0, nod: 0, look: 0, tilt: 0, armL: [0, 0, 0], armR: [0, 0, 0], legL: [0, 0], legR: [0, 0] });
+export const newPose = (): Pose => ({ lift: 0, shift: 0, lean: 0, twist: 0, roll: 0, nod: 0, look: 0, tilt: 0, meet: 0, armL: [0, 0, 0], armR: [0, 0, 0], legL: [0, 0], legR: [0, 0] });
 
 export interface PoseIn {
   t: number;
@@ -63,7 +65,7 @@ export function animate(o: Pose, i: PoseIn): Pose {
   set2(o.legL, sw, kn(ph) + 0.03);
   set2(o.legR, -sw, kn(ph + Math.PI) + 0.03);
   o.lift = -0.012 * go + Math.abs(Math.cos(ph)) * 0.03 * Math.min(1, go);
-  o.shift = 0;
+  o.shift = o.meet = 0;
   o.lean = 0.02 + go * 0.05 + br * 0.008;
   o.twist = -sw * 0.2;
   o.roll = Math.sin(ph) * 0.03 * go + Math.sin(t * 0.8 + seed) * 0.012;
@@ -159,6 +161,8 @@ export function animate(o: Pose, i: PoseIn): Pose {
       o.twist += lerp(0, -0.55, up) * (1 - hit) + 0.75 * hit * (1 - back);
       mix3(o.armR, lerp(0.5, 1.62, hit), lerp(0.55, 0.02, hit), lerp(2.3, 0.05, hit), Math.min(up, 1 - back));
       o.lean += (hit * 0.28 - up * 0.1 * (1 - hit)) * (1 - back);
+      // Broad shoulders turn the fist past its mark. Aim it back out.
+      o.meet = -0.3 * hit * (1 - back);
       break;
     case 'hook':
       o.twist += (lerp(0, 0.85, up) * (1 - hit) - 0.85 * hit) * (1 - back);
@@ -167,8 +171,9 @@ export function animate(o: Pose, i: PoseIn): Pose {
       break;
     case 'slam': {
       const k = Math.min(up, 1 - back);
-      mix3(o.armL, lerp(2.9, 1.0, hit), 0.12, lerp(0.7, 0.15, hit), k);
-      mix3(o.armR, lerp(2.9, 1.0, hit), 0.12, lerp(0.7, 0.15, hit), k);
+      o.meet = hit * k;
+      mix3(o.armL, lerp(2.9, 1.3, hit), 0.12, lerp(0.7, 0.15, hit), k);
+      mix3(o.armR, lerp(2.9, 1.3, hit), 0.12, lerp(0.7, 0.15, hit), k);
       o.lean += (hit * 0.75 - up * 0.3 * (1 - hit)) * (1 - back);
       break;
     }
@@ -178,7 +183,7 @@ export function animate(o: Pose, i: PoseIn): Pose {
       o.lean += lerp(0.25, 0.42, hit) * k;
       o.lift -= 0.1 * k * (1 - hit * 0.5);
       o.twist += (lerp(0, -0.7, up) * (1 - hit) + 0.6 * hit) * (1 - back);
-      mix3(o.armR, lerp(-0.7, 1.2, hit), lerp(0.35, 0.05, hit), lerp(0.7, 0.3, hit), k);
+      mix3(o.armR, lerp(-0.7, 1.75, hit), lerp(0.35, 0.3, hit), lerp(0.7, 0.3, hit), k);
       mix3(o.armL, 1.3, 0.15, 1.9, k);
       break;
     }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { g } from './ctx';
-import { arrange, overlaps, type Box } from './arrange';
+import { arrange, GAP, overlaps, type Box } from './arrange';
 import { clamp, damp, wrapPi } from './util';
 
 type Draw = (c: CanvasRenderingContext2D, w: number, h: number) => void;
@@ -235,7 +235,7 @@ export class Ui {
       b.off.a += (want.a - b.off.a) * e;
       b.off.y += (want.y - b.off.y) * e;
       // Glide there, unless that means sliding across somebody else's words.
-      if (taken.some((t) => overlaps({ ...home, a: home.a + b.off!.a, y: home.y + b.off!.y }, t))) b.off = want;
+      if (taken.some((t) => overlaps({ ...home, a: home.a + b.off!.a, y: home.y + b.off!.y }, t, GAP))) b.off = want;
       taken.push({ ...home, a: home.a + b.off.a, y: home.y + b.off.y });
       const a = Math.atan2(m.position.x - cam.x, cam.z - m.position.z) + b.off.a;
       m.position.set(cam.x + Math.sin(a) * flat, m.position.y + b.off.y * flat, cam.z - Math.cos(a) * flat);

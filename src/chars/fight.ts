@@ -6,6 +6,9 @@ import type { Character } from './character';
 import { P } from './look';
 import { STRIKE, type Act } from './pose';
 
+/** Where on a swinging forearm to check, elbow to wrist, and how close to the middle of the player counts. */
+const STRIKER = [[0.5, 0.27], [0.75, 0.24], [1, 0.22]];
+
 export interface FightStyle {
   dmg: number;
   moves: Act[];
@@ -181,29 +184,31 @@ export class Fight {
     const win = STRIKE[c.acting];
     if (!win || c.actK < win[0] || c.actK > win[1]) return;
     const parts = c.acting === 'jab' || c.acting === 'gut' ? [P.LAR] : c.acting === 'hook' || c.acting === 'backhand' ? [P.LAL] : [P.LAL, P.LAR];
-    for (const p of parts) {
-      _v.set(0, -c.rig.dims.la * 0.5, 0).applyMatrix4(c.rig.bones[p].matrixWorld);
-      // Raised fists stop a punch.
-      for (const h of g.player.hands) {
-        const up = g.player.input.xr || h.squeeze > 0.5;
-        if (up && h.pos.distanceTo(_v) < 0.17 && c.strikeOnce()) {
-          c.rig.muscle[p] = 0.1;
-          c.rig.muscle[p - 1] = 0.3;
-          g.sfx.clack(_v, 7, true);
-          g.fx.emit('spark', _v, 8, 0xffffff, 3);
-          h.pulse(0.7, 60);
-          this.cd += 0.5;
-          // Stopping one stops the lot.
-          this.string = [];
+    for (const p of parts)
+      // From the middle of the forearm to the fist: with long arms, it is the far end that gets there.
+      for (const [along, near] of STRIKER) {
+        _v.set(0, -c.rig.dims.la * along, 0).applyMatrix4(c.rig.bones[p].matrixWorld);
+        // Raised fists stop a punch.
+        for (const h of g.player.hands) {
+          const up = g.player.input.xr || h.squeeze > 0.5;
+          if (up && h.pos.distanceTo(_v) < 0.17 && c.strikeOnce()) {
+            c.rig.muscle[p] = 0.1;
+            c.rig.muscle[p - 1] = 0.3;
+            g.sfx.clack(_v, 7, true);
+            g.fx.emit('spark', _v, 8, 0xffffff, 3);
+            h.pulse(0.7, 60);
+            this.cd += 0.5;
+            // Stopping one stops the lot.
+            this.string = [];
+            return;
+          }
+        }
+        if (g.player.bodyDist(_v) < near && c.strikeOnce()) {
+          g.player.hurt(dmg * rand(0.85, 1.15), c.pos);
+          s.onStrike?.();
           return;
         }
       }
-      if (g.player.bodyDist(_v) < 0.27 && c.strikeOnce()) {
-        g.player.hurt(dmg * rand(0.85, 1.15), c.pos);
-        s.onStrike?.();
-        return;
-      }
-    }
     if (c.actK > win[1] - 0.05) s.onStrike && c.strikeOnce() && s.onStrike();
   }
 

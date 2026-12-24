@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { arrange, overlaps, type Box } from '../src/core/arrange';
 import { bakeLight, lightAt } from '../src/world/light';
 import { describe, expect, it } from 'vitest';
-import { DISGUISES, MONSTERS } from '../src/game/monsters';
+import { DISGUISES, MONSTERS, TRENCH_DISGUISE } from '../src/game/monsters';
 import { LAST, tuning } from '../src/game/difficulty';
 import { NIGHTS } from '../src/game/nights';
 import { RECIPES } from '../src/game/orders';
@@ -68,6 +69,47 @@ describe('labels', () => {
     }
     // Full up: better to wait than to cover somebody.
     expect(arrange(b(0, 0), [{ a: 0, y: 0, w: 2, h: 2 }], view, null)).toBeNull();
+  });
+});
+
+describe('cast', () => {
+  const file = readFileSync(new URL('../src/assets/cast.glb', import.meta.url));
+  const size = file.readUInt32LE(12);
+  const glb = JSON.parse(file.subarray(20, 20 + size).toString());
+  const bin = file.subarray(28 + size);
+  const names: string[] = glb.meshes.map((m: { name: string }) => m.name);
+  const looks = [...PEOPLE, ...STRANGERS, ...Object.values(MONSTERS), ...DISGUISES, TRENCH_DISGUISE].map((x) => x.look.model).concat(Object.values(MONSTERS).flatMap((m) => m.other?.model ?? []));
+  it('has a model for everyone, and a job for every model', () => {
+    expect(looks.filter((m) => !names.includes(m))).toEqual([]);
+    expect(names.filter((m) => !looks.includes(m))).toEqual([]);
+  });
+  it('never puts a monster in the queue as itself', () => {
+    const beasts = ['ghoul', 'ghost', 'long', 'bear', 'handbear', 'gremlin', 'boss'];
+    const queue = [...PEOPLE, ...STRANGERS, ...DISGUISES, TRENCH_DISGUISE].map((x) => x.look.model);
+    expect(queue.filter((m) => beasts.includes(m))).toEqual([]);
+    const loose = Object.values(MONSTERS).flatMap((m) => [m.look.model, m.other?.model]);
+    expect(beasts.filter((m) => !loose.includes(m))).toEqual([]);
+  });
+  it('is rigged: every vertex fully weighted, all ten parts used, limbs a sensible length', () => {
+    for (const m of glb.meshes) {
+      const at = m.primitives[0].attributes;
+      const bytes = (i: number) => {
+        const a = glb.accessors[i];
+        const from = glb.bufferViews[a.bufferView].byteOffset;
+        return bin.subarray(from, from + a.count * 4);
+      };
+      const [bone, weight] = [bytes(at.JOINTS_0), bytes(at.WEIGHTS_0)];
+      const share = new Array(10).fill(0);
+      for (let i = 0; i < weight.length; i += 4) {
+        expect(weight[i] + weight[i + 1] + weight[i + 2] + weight[i + 3]).toBe(255);
+        for (let k = i; k < i + 4; k++) share[bone[k]] += weight[k] / 255;
+      }
+      expect(Math.min(...share), m.name).toBeGreaterThan(20);
+      const d = m.extras;
+      expect(d.inv.length).toBe(160);
+      for (const k of ['ua', 'la', 'th', 'sh', 'torso']) expect(d[k] / d.s, `${m.name} ${k}`).toBeGreaterThan(0.2);
+      for (const k of ['ua', 'la', 'th', 'sh', 'torso']) expect(d[k] / d.s, `${m.name} ${k}`).toBeLessThan(0.95);
+    }
   });
 });
 

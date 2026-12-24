@@ -411,11 +411,12 @@ export default [
         // A box they walked into springs back at them.
         const it = item('soup', c.pos.x, 1.2, c.pos.z + 0.6);
         const bounce = (v) => {
-          it.ent.body.setTranslation(chest().add(V(0, 0, 0.35)), true);
+          it.ent.body.setTranslation(chest().add(V(0, 0, 0.1 * c.rig.dims.s * c.rig.dims.girth + 0.12)), true);
           it.ent.body.setLinvel(V(0, 0, v), true);
         };
         bounce(-1);
         run(0.35);
+        const touched = game.time - it.nudgedAt < 1;
         bounce(-6);
         run(0.3);
         const own = b.hits;
@@ -426,6 +427,8 @@ export default [
         bounce(-8);
         run(0.3);
         const thrown = b.hits;
+        // Out of the way, or it can catch their foot again and be the last straw.
+        game.items.remove(it);
         run(2);
         // An open hand at reaching speed, then a fist at the same speed.
         const swing = (squeeze, flip) => {
@@ -437,9 +440,9 @@ export default [
           onContact(...(flip ? pair.reverse() : pair));
           return b.hits - n;
         };
-        return { own, thrown, reach: swing(0), fist: swing(1), flipped: (run(0.5), swing(1, true)) };
+        return { touched, own, thrown, reach: swing(0), fist: swing(1), flipped: (run(0.5), swing(1, true)) };
       });
-      assert.deepEqual(r, { own: 0, thrown: 1, reach: 0, fist: 1, flipped: 1 });
+      assert.deepEqual(r, { touched: true, own: 0, thrown: 1, reach: 0, fist: 1, flipped: 1 });
     },
   },
   {
@@ -780,29 +783,82 @@ export default [
     },
   },
   {
-    name: 'looks: faces bruise as they are hit, and stay bruised',
+    name: 'looks: everyone in the pack stands up straight, faces bruise and stay bruised, and nobody blinks a skull',
     run: async (page) => {
       const r = await page.evaluate(() => {
+        const out = { odd: [], bruise: {} };
+        const all = [...Object.values(PEOPLE_BY_ID).map((p) => p.look), ...['ghoul', 'ghost', 'long', 'bear', 'handbear', 'gremlin', 'boss', 'vincent', 'greg', 'susan', 'officer', 'tourist', 'deputy', 'raven', 'jade', 'omar', 'phil', 'nadia', 'wendy', 'earl', 'tess', 'gus', 'carol'].map((model) => ({ model }))];
+        for (const look of all) {
+          const d = sandbox();
+          const b = d.visit(PEOPLE_BY_ID.tanner, 0, ['coffee']);
+          const { c } = b;
+          b.think = () => {};
+          run(0.2);
+          c.morph(look, {});
+          run(1.2);
+          const [torso, head, , handL, , handR, , footL, , footR] = c.rig.pos;
+          const dims = c.rig.dims;
+          const top = head.y + dims.head;
+          const sole = Math.min(footL.y, footR.y) - dims.sh / 2;
+          // Up on its feet, arms at its sides, left hand on the left.
+          if (c.body !== 'up' || head.y < torso.y + 0.15 * dims.s || Math.abs(sole) > 0.12 || top > 2.9 || Math.max(handL.y, handR.y) > torso.y + 0.35 * dims.s) out.odd.push([look.model, c.body, sole, top, handL.y, torso.y]);
+          c.poof(0);
+        }
         const d = sandbox();
-        const out = {};
         const b = d.visit(PEOPLE_BY_ID.chad, 0, ['coffee']);
-        const face = (c) => [...c.rig.ctx.getImageData(0, 0, 48, 64).data].reduce((n, v, i) => (n * 31 + v * (i % 7)) >>> 0, 7);
         for (const [k, c] of [['chad', b.c], ['ghoul', game.cast.monster('ghoul', { x: 1, z: -2 })]]) {
-          const sheets = [];
+          const marks = [];
           for (const left of [1, 0.7, 0.4, 0.1]) {
             c.hp = c.maxHp * left;
-            c.rig.face = '';
             run(1 / 72);
-            c.rig.setFace('calm', false, c.battered);
-            sheets.push(face(c));
+            marks.push(c.rig.skin.shown.face.z);
           }
           c.hp = c.maxHp;
           run(0.1);
-          out[k] = [new Set(sheets).size, c.battered];
+          c.rig.skin.face('calm', true, 0);
+          out.bruise[k] = [marks.join(), c.battered, c.rig.skin.shown.face.y];
         }
         return out;
       });
-      assert.deepEqual(r, { chad: [4, 3], ghoul: [4, 3] });
+      assert.deepEqual(r.odd, []);
+      assert.deepEqual(r.bruise, { chad: ['0,1,2,3', 3, 1], ghoul: ['0,1,2,3', 3, 0] });
+    },
+  },
+  {
+    name: 'brawl: every swing, on every body, reaches somebody who stands still for it',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const missed = [];
+        const near = { ghoul: 1.08, long: 1.16, boss: 1.02, trench: 0.87, gremlin: 0.57, ghost: 0.93 };
+        for (const [id, acts] of [['ghoul', ['jab', 'hook', 'gut', 'slam', 'backhand']], ['long', ['jab', 'hook', 'slam']], ['boss', ['jab', 'hook', 'slam']], ['trench', ['jab', 'hook']], ['gremlin', ['jab', 'slam']], ['ghost', ['jab', 'slam']]]) {
+          sandbox();
+          stand(0, -2, 0);
+          game.player.hands.forEach((h) => (h.squeeze = 0));
+          let hits = 0;
+          game.player.hurt = () => hits++;
+          for (const act of acts) {
+            // Stood where it stops when it closes in on you, swinging only when told to.
+            const m = game.cast.monster(id, { x: 0, z: -2 - near[id] });
+            m.brain.think = () => m.brain.fight.striking();
+            m.hit = () => false;
+            m.knockDown = () => {};
+            m.face = game.player.pos;
+            run(1);
+            let landed = 0;
+            for (let i = 0; i < 3; i++) {
+              hits = 0;
+              m.play(act);
+              run(1.6);
+              landed += Math.min(1, hits);
+            }
+            if (landed < 3) missed.push(`${id} ${act} ${landed}/3 from ${Math.hypot(m.pos.x - game.player.pos.x, m.pos.z - game.player.pos.z).toFixed(2)} m, ${m.body}`);
+            m.poof(0);
+            run(0.2);
+          }
+        }
+        return missed;
+      });
+      assert.deepEqual(r, []);
     },
   },
   {
