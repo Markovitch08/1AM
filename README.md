@@ -56,7 +56,7 @@ Add `?debug` to the address for `window.game`, and `?low` to force the headset g
 
 ## Publishing
 
-`.github/workflows/ci.yml` builds and tests every push, and publishes the default branch to GitHub Pages. In the repository settings, set Pages > Source to "GitHub Actions" once.
+`.github/workflows/ci.yml` builds and tests every push, and publishes `main` to GitHub Pages. In the repository settings, set Pages > Source to "GitHub Actions" once.
 
 ## Layout
 
