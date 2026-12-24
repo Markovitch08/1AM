@@ -321,24 +321,40 @@ export default [
     },
   },
   {
-    name: 'sandbox soak: ten minutes left alone',
+    name: 'sandbox soak: ignore everyone, then seven busy minutes',
     run: async (page) => {
       const r = await page.evaluate(() => {
         const d = game.director;
         d.startSandbox();
         const seen = new Set();
         let peak = 0;
-        run(600, () => {
-          for (const c of game.cast.active) seen.add(c.name);
+        const watch = () => {
+          for (const c of game.cast.active) seen.add(c);
           peak = Math.max(peak, game.physics.world.bodies.len());
           return false;
+        };
+        // Ignored customers have to give up by themselves. The most patient one waits about 210 seconds.
+        const gaveUp = run(300, () => watch() || [...seen].some((c) => c.human && c.brain.phase === 'leave'));
+        const idle = seen.size;
+        // Now do the job: ring people up, and see off anything that is not a person.
+        let next = 0;
+        run(420, (t) => {
+          watch();
+          if (t < next) return false;
+          next = t + 4;
+          if (d.current?.asked === 2) d.bell();
+          const m = game.cast.monsters.find((c) => !c.out && !c.phased);
+          if (m) m.hit(1, 30, { x: 0, y: 0.1, z: -1 }, 1, 'item');
+          return false;
         });
-        return { seen: [...seen], peak, bad: sane(), items: game.items.all.length, active: game.cast.active.length };
+        return { idle, gaveUp, busy: seen.size - idle, served: d.stats.served, peak, bad: sane() };
       });
-      assert(r.seen.length >= 8, `only met ${r.seen}`);
+      assert(r.gaveUp > 0, 'nobody walked out');
+      assert(r.busy >= 12, `only ${r.busy} visitors in seven busy minutes`);
+      assert(r.served >= 8, `only served ${r.served}`);
       assert(r.peak < 700, `${r.peak} bodies`);
       assert.equal(r.bad, '');
-      return `${r.seen.length} characters, peak ${r.peak} bodies`;
+      return `first walkout ${r.gaveUp.toFixed(0)}s, ${r.busy} busy visitors, served ${r.served}, peak ${r.peak} bodies`;
     },
   },
   {
