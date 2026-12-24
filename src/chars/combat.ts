@@ -110,11 +110,11 @@ export function onContact(a: Ent, b: Ent) {
       if (s > 2) h.pulse?.(clamp(s / 9, 0, 0.8), 35);
     }
     wreck(it, s, a.pv);
-    // Food dropped onto an open bun lands on it.
-    if (b.type === 'item' && !it.gone && !it.held && s < 3.5) {
+    // Food dropped onto an open bun lands on it. Either of the two may be the one on top: with two buns only the attempt tells.
+    if (b.type === 'item' && !it.gone && s < 3.5) {
+      const lands = (x: Item, on: Item) => !x.held && !!x.def.stack && !!on.def.base && g.items.tryStack(x);
       const o = b.ref as Item;
-      if (it.def.stack && o.def.base) g.items.tryStack(it);
-      else if (o.def.stack && it.def.base && !o.held) g.items.tryStack(o);
+      if (!lands(it, o)) lands(o, it);
     }
   }
 }

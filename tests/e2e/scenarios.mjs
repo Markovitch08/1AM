@@ -219,6 +219,30 @@ export default [
     },
   })),
   {
+    name: 'regress: a top bun lands whichever of the two buns the physics names first',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        sandbox();
+        return [0, 1].map((flip) => {
+          const base = item('bun', -0.98, 1.0, 1.63);
+          run(0.6);
+          item('patty', -0.98, base.pos.y + 0.12, 1.63);
+          run(0.7);
+          const top = item('bun', -0.98, base.pos.y + 0.09, 1.63);
+          top.ent.pv.set(0, -1.6, 0);
+          base.ent.pv.set(0, 0, 0);
+          if (flip) onContact(top.ent, base.ent);
+          else onContact(base.ent, top.ent);
+          const got = base.stack.map((i) => i.def.id);
+          game.items.remove(base);
+          if (!top.gone) game.items.remove(top);
+          return got;
+        });
+      });
+      assert.deepEqual(r, [['patty', 'bun'], ['patty', 'bun']]);
+    },
+  },
+  {
     name: 'regress: body vanishes from a moving hand',
     run: async (page) => {
       const r = await page.evaluate(() => {
