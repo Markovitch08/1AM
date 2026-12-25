@@ -53,7 +53,8 @@ function helpers() {
   g.renderer.setAnimationLoop(null);
   window.beginGame();
   document.getElementById('landing').hidden = true;
-  g.stations.watch = () => {};
+  // The monitor and the mirror are slow to draw in software, and no scenario looks at the picture.
+  g.stations.cameras.film = () => {};
   /** Step the game for `secs`, stopping early once `until` is true. Returns seconds used, or -1. */
   window.run = (secs, until) => {
     for (let k = 0; k < secs * 72; k++) {
