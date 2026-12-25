@@ -1,8 +1,9 @@
+import * as THREE from 'three';
 import { g } from '../core/ctx';
-import { chance, clamp, pick, rand } from '../core/util';
+import { chance, clamp, pick, rand, shuffle } from '../core/util';
 import { linesOf, type Lines, type Person } from '../game/people';
 import { judge, RECIPES, type Order, type RecipeId, type Remark, type Verdict } from '../game/orders';
-import type { Disguise } from '../game/monsters';
+import { ODD, ODD_ANY, type Disguise, type MonsterId } from '../game/monsters';
 import type { Item } from '../world/items';
 import { DEFS, halfH } from '../world/itemdefs';
 import { GONDOLAS, OUTSIDE, QUEUE, SPOT, TOP } from '../world/layout';
@@ -30,7 +31,7 @@ const PUT_DOWN = ['PUT ME DOWN!', 'I did not consent to altitude!', 'This is NOT
 const askFor = (p: Person | null, o: Order): string => {
   const food = o.food.map((f) => RECIPES[f].name.toLowerCase());
   const list = food.length > 1 ? `${food.slice(0, -1).join(', ')} and ${food.at(-1)}` : food[0];
-  if (!p) return food.length ? pick([`I REQUIRE ${list!.toUpperCase()}.`, `GIVE ME ${list!.toUpperCase()}. LIKE A PERSON GETS.`]) : pick(['I PURCHASE THESE.', 'EXCHANGE THESE FOR LESSER PAPER.']);
+  if (!p) return food.length ? pick([`I require ${list}.`, `Give me ${list}. Like a person gets.`]) : pick(['I purchase these.', 'Exchange these for lesser paper.']);
   if (!food.length) {
     return {
       rude: pick(['Just these. And do not bag it weird.', 'Ring these up. Gently. GENTLY.']),
@@ -52,9 +53,10 @@ export interface Visit {
   person: Person | null;
   products: number;
   food: RecipeId[];
-  /** Impostors only. */
+  /** Impostors only: what is under there. */
+  as?: MonsterId;
   disguise?: Disguise;
-  reveal?: (c: Character, ambush: boolean) => void;
+  reveal?: (c: Character, ambush: boolean, rattled: boolean) => void;
   grudge?: boolean;
   patienceMul?: number;
 }
@@ -73,9 +75,12 @@ export class CustomerBrain implements Brain {
   private hits = 0;
   private idle = rand(8, 14);
   asked = 0;
-  private fuse = rand(13, 24);
-  private slipT = rand(5, 9);
+  private fuse = 0;
+  private slipT = 0;
   private slipped = 0;
+  /** Its head goes over to one side, a bit more every time you look. */
+  private crooked = false;
+  private poked = 0;
   private exitSide = chance(0.5) ? 1 : -1;
   private bellNag = -99;
   private knock = 0;
@@ -87,11 +92,16 @@ export class CustomerBrain implements Brain {
   done = false;
 
   constructor(readonly c: Character, readonly v: Visit) {
-    if (v.disguise?.act) {
-      // Good ones hold it together for longer.
-      this.fuse = rand(22, 34);
-      this.slipT = rand(9, 14);
-    }
+    if (v.disguise) {
+      // Good ones hold it together for longer, and get less of it wrong.
+      const good = !!v.disguise.act;
+      this.fuse = good ? rand(34, 48) : rand(22, 32);
+      this.slipT = good ? rand(6, 10) : rand(5, 8);
+      const habits = shuffle(['still', 'mute', 'crook', 'sideways']).slice(0, good ? 2 : 3);
+      c.tells = { still: habits.includes('still'), mute: habits.includes('mute'), crook: 0, sideways: habits.includes('sideways') };
+      this.crooked = habits.includes('crook');
+      c.temp = v.as === 'ghost' ? rand(-4, 3) : rand(4, 19);
+    } else c.temp = rand(36, 37.5);
     this.order = { products: [], food: v.food };
   }
 
@@ -118,8 +128,13 @@ export class CustomerBrain implements Brain {
     const shopping = this.phase === 'enter' || this.phase === 'browse' || this.phase === 'queue';
     if (shopping && c.inPit) {
       // Somebody put them behind the counter.
-      if (!c.busy) c.jump({ x: clamp(c.pos.x, -1.8, 1.8), z: 0.8 });
+      if (!c.busy) c.jump({ x: clamp(c.pos.x, -1.1, 1.1), z: 0.8 });
       return;
+    }
+    if (c.tells.sideways && this.v.disguise) {
+      // Walks one way and faces another.
+      c.strafe = shopping || this.phase === 'leave';
+      if (c.strafe) c.face = g.player.pos;
     }
     switch (this.phase) {
       case 'enter': {
@@ -144,7 +159,7 @@ export class CustomerBrain implements Brain {
         const i = g.director.queue.indexOf(this);
         const q = QUEUE[clamp(i, 0, QUEUE.length - 1)];
         c.goTo(q);
-        c.face = c.near(q, 0.3) ? { x: 0, y: 0, z: 3 } : null;
+        c.face = c.near(q, 0.3) ? { x: 0, y: 0, z: 3 } : c.strafe ? g.player.pos : null;
         // With something hostile about, nobody holds out for the exact spot.
         const melee = g.cast.monsters.length > 0;
         if (i === 0) this.stuck += dt;
@@ -257,6 +272,11 @@ export class CustomerBrain implements Brain {
       g.items.release(it, { x, y: TOP + halfH(it.def) + 0.05, z: SPOT.drop.z + (i % 2) * 0.1 });
       it.brought = true;
     });
+    // Everything it has touched, and where it leaned.
+    const wrong = !!this.v.disguise;
+    g.stations.clues.wipe();
+    for (const it of this.brought) g.stations.clues.leave(this, it, it.pos, wrong);
+    g.stations.clues.leave(this, null, new THREE.Vector3(SPOT.drop.x - 0.02, TOP + 0.006, 1.4), wrong);
     this.order.products = this.brought.map((i) => i.def.id);
     g.stations.resetSale();
     g.director.current = this;
@@ -288,21 +308,14 @@ export class CustomerBrain implements Brain {
     g.stations.setOrder({ name: c.name, order: this.order, patience: this.patience });
 
     if (this.v.disguise) {
-      // The mask slips a little more each time.
+      // Nothing it does is proof. It just gets a little more of it wrong each time.
       this.slipT -= dt;
+      if (this.crooked) c.tells.crook = Math.min(0.62, c.tells.crook + dt * 0.022);
       if (this.slipT <= 0 && !c.talking) {
-        this.slipT = rand(5, 9);
-        this.slipped++;
-        if (!this.obvious) {
-          // One small twitch, if anybody happens to be looking.
-          c.play('twitch');
-          this.say('wait');
-          return;
-        }
-        c.play(this.slipped % 2 ? 'twitch' : 'headspin');
-        g.store.flicker(0.5);
-        g.sfx.buzz(c.pos);
-        c.say(pick(this.v.disguise.slip), { mood: this.slipped > 1 ? 'wrong' : 'calm' });
+        this.slipT = rand(6, 10);
+        // A good one has somebody else's small talk to hide behind, every other time.
+        if (!this.obvious && this.slipped++ % 2) this.say('wait');
+        else c.say(this.odd());
       }
       if (this.t > this.fuse) this.expose();
       return;
@@ -312,6 +325,16 @@ export class CustomerBrain implements Brain {
       if (this.v.person?.kind === 'rude' && chance(0.6)) this.sweep();
       this.giveUp();
     }
+  }
+  private told: string[] = [];
+  /** Something no person has ever said, and not said twice. */
+  private odd(): string {
+    const { disguise, as } = this.v;
+    const own = as && as !== 'boss' ? ODD[as] : [];
+    const pool = [...own, ...own, ...disguise!.slip, ...ODD_ANY].filter((l) => !this.told.includes(l));
+    const line = pick(pool.length ? pool : ODD_ANY);
+    this.told.push(line);
+    return line;
   }
   private stuck = 0;
   private giveUp() {
@@ -338,7 +361,7 @@ export class CustomerBrain implements Brain {
     const plates = g.items.inZone(SPOT.serve).filter((i) => !i.brought && !i.def.grip && i.def.id !== 'cash' && i.def.id !== 'radio' && i.def.id !== 'trash');
     if (this.order.food.length && !plates.length && g.time - this.bellNag > 7) {
       this.bellNag = g.time;
-      c.say(this.obvious ? 'WHERE IS THE FOOD PART.' : pick(['Where is my food, though?', 'Nice bell. Is that my dinner?', 'I still need the food part.']));
+      c.say(this.obvious ? 'Where is the food part?' : pick(['Where is my food, though?', 'Nice bell. Is that my dinner?', 'I still need the food part.']));
       return null;
     }
     // What got smashed before it was rung up is nobody's fault, officially: not charged for, and not missed.
@@ -362,7 +385,7 @@ export class CustomerBrain implements Brain {
     g.stations.setOrder(null);
     if (this.v.disguise) {
       if (!this.obvious) c.say(pick(['Thank you. I am still hungry.', 'Lovely. Now the other thing I came for.']), { mood: 'wrong' });
-      else c.say(pick(['THANK YOU. I AM STILL HUNGRY.', 'THAT WAS THE APPETISER.', 'NOW. THE OTHER THING. THAT I CAME FOR.']), { mood: 'wrong' });
+      else c.say(pick(['Thank you. I am still hungry.', 'That was the appetiser.', 'Now. The other thing. That I came for.']), { mood: 'wrong' });
       this.fuse = 0;
       this.go('slip');
       return v;
@@ -402,7 +425,7 @@ export class CustomerBrain implements Brain {
     const { c } = this;
     const away = { x: this.exitSide * 8.5, z: -12.5 };
     if (c.inPit && !c.busy) {
-      c.jump({ x: clamp(c.pos.x, -1.8, 1.8), z: 0.8 });
+      c.jump({ x: clamp(c.pos.x, -1.1, 1.1), z: 0.8 });
       return;
     }
     if (g.store.door.locked && c.pos.z > -5) {
@@ -440,15 +463,15 @@ export class CustomerBrain implements Brain {
       c.play('jab');
       g.sfx.clack({ x: 0, y: 1.3, z: -5 }, 9, true);
       g.sfx.buzz({ x: 0, y: 1.3, z: -5 });
-      if (!c.talking) c.say(this.obvious ? pick(['OPEN. I HAVE A MOUTH TO FEED. IT IS THIS ONE.', 'THE DOOR IS IN MY WAY. SO ARE THE WALLS.', 'LET ME IN. I AM COLD LIKE A PERSON.']) : pick(['Hello? The sign says OPEN.', 'I can SEE you.', 'Is this about last time?']), { mood: this.obvious ? 'wrong' : 'calm' });
+      if (!c.talking) c.say(this.obvious ? pick(['Open. I have a mouth to feed. It is this one.', 'The door is in my way. So are the walls.', 'Let me in. I am cold like a person.']) : pick(['Hello? The sign says OPEN.', 'I can SEE you.', 'Is this about last time?']), { mood: 'calm' });
     }
     if (this.t > (this.v.disguise ? 11 : 20)) {
       if (this.v.disguise) {
         if (chance(0.55)) {
-          c.say('FINE. I WILL EAT ELSEWHERE.', { mood: 'wrong' });
+          c.say('Fine. I will eat elsewhere.', { mood: 'wrong' });
           g.director.turnedAway();
           this.leave();
-        } else this.v.reveal!(c, false);
+        } else this.v.reveal!(c, false, false);
       } else {
         this.say('walkout');
         g.director.walkout();
@@ -471,7 +494,7 @@ export class CustomerBrain implements Brain {
     if (!this.v.disguise) return false;
     this.unhand();
     g.director.unqueue(this);
-    this.v.reveal!(c, false);
+    this.v.reveal!(c, false, true);
     c.knockDown(1.4);
     return true;
   }
@@ -485,11 +508,16 @@ export class CustomerBrain implements Brain {
     if (this.t > (ambush ? 0.9 : 2.1)) {
       this.unhand();
       g.director.unqueue(this);
-      this.v.reveal!(c, ambush);
+      this.v.reveal!(c, ambush, this.caught);
     }
   }
   scanned() {
     if (this.v.disguise) {
+      // The first time could be an accident.
+      if (++this.poked < 2) {
+        if (!this.c.talking) this.c.say(pick(['It is cold out. I am out a lot.', 'I run cold. I also walk cold.', 'Is that good? Is that a good number?']));
+        return;
+      }
       this.c.say(pick(['PUT THAT AWAY.', 'IT IS LYING. SCAN ME AGAIN. DO NOT SCAN ME AGAIN.']), { mood: 'wrong' });
       this.expose(true);
     } else {

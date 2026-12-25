@@ -21,6 +21,9 @@ export class MonsterBrain implements Brain {
     this.kind = m.id;
     c.goo = m.goo;
     c.heft = m.heft;
+    c.limp = m.limp;
+    c.tells = { still: false, mute: false, crook: 0, sideways: false };
+    c.strafe = false;
     this.fight = new Fight(c, {
       dmg: m.dmg,
       moves: m.moves,
@@ -28,7 +31,7 @@ export class MonsterBrain implements Brain {
       vaultAfter: m.vaultAfter * t.vault,
       vaults: true,
       throws: m.throws,
-      feint: m.id === 'gremlin' ? 0 : t.feint,
+      feint: t.feint,
       flanks: true,
       skill: m.brawl * t.brawl,
       psychic: m.id === 'ghost' || m.id === 'boss',
@@ -97,7 +100,7 @@ export class MonsterBrain implements Brain {
         this.summoned = stage;
         c.say(stage === 1 ? 'INTERNS! TO ME!' : 'UNPAID! OVERTIME!', { mood: 'angry' });
         g.store.flicker(1.2);
-        for (let i = 0; i < stage + 1; i++) g.cast.monster('gremlin', { x: rand(-2, 2), z: rand(-4, -2) });
+        for (let i = 0; i < stage; i++) g.cast.monster('gremlin', { x: rand(-2, 2), z: rand(-4, -2) });
       }
     }
     this.fight.think(dt);
@@ -156,7 +159,7 @@ export class MonsterBrain implements Brain {
   }
   grabbed() {
     this.fight.drop();
-    if (!this.c.talking && chance(0.6)) this.c.say(this.m.id === 'gremlin' ? 'EEEEEE!' : 'UNHAND THE MERCHANDISE.', { mood: 'angry' });
+    if (!this.c.talking && chance(0.6)) this.c.say(this.m.id === 'gremlin' ? 'PUT US DOWN!' : 'UNHAND THE MERCHANDISE.', { mood: 'angry' });
   }
   sauced() {
     if (!this.c.talking && !this.c.frozen) this.c.say('DO NOT SEASON ME.', { mood: 'angry' });
@@ -176,8 +179,8 @@ export class MonsterBrain implements Brain {
       const p = c.pos.clone();
       c.poof(0xb08d58);
       g.sfx.pop(p);
-      for (let i = 0; i < 3; i++) {
-        const a = (i / 3) * Math.PI * 2;
+      for (let i = 0; i < 2; i++) {
+        const a = (i / 2) * Math.PI * 2;
         const k = g.cast.monster('gremlin', { x: clamp(p.x + Math.cos(a) * 0.4, -5, 5), z: p.z + Math.sin(a) * 0.4 });
         if (k && i === 0) k.say('RUN! NO WAIT. BITE!', { mood: 'angry' });
       }

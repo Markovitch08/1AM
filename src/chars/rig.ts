@@ -64,6 +64,8 @@ export class Rig {
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = !look.ghost;
     this.mesh.layers.enable(3);
+    // Whatever is pretending does not turn up in the mirror.
+    if (!eyes) this.mesh.layers.enable(4);
     for (let i = 0; i < PARTS; i++) {
       const b = new THREE.Bone();
       b.matrixAutoUpdate = false;

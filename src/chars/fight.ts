@@ -164,17 +164,17 @@ export class Fight {
       return;
     }
     if (mine) {
-      if (!c.busy) c.jump({ x: clamp(c.pos.x, -1.8, 1.8), z: 0.85 });
+      if (!c.busy) c.jump({ x: clamp(c.pos.x, -1.1, 1.1), z: 0.85 });
       return;
     }
-    const post = { x: clamp(pl.pos.x, -1.9, 1.9), z: 0.95 };
+    const post = { x: clamp(pl.pos.x, -1.2, 1.2), z: 0.95 };
     c.goTo(post);
     if (!c.near(post, 0.7)) return;
     this.vaultT += dt;
     if (s.vaults && this.vaultT > s.vaultAfter && !c.busy) {
       this.vaultT = 0;
       const side = pl.pos.x > 0 ? -1 : 1;
-      c.jump({ x: clamp(pl.pos.x + side * 0.95, -1.65, 1.65), z: clamp(pl.pos.z, 2.3, 3.1) });
+      c.jump({ x: clamp(pl.pos.x + side * 0.85, -0.88, 0.88), z: clamp(pl.pos.z, 2.25, 2.85) });
     } else if (this.throwT <= 0 && !c.busy) {
       if (chance(Math.max(s.throws, s.vaults ? 0 : 0.85))) this.windUp();
       else this.throwT = rand(1.5, 3);

@@ -38,6 +38,10 @@ export interface PoseIn {
   headPitch: number;
   talking: boolean;
   wobble: number;
+  /** Can hardly stand, 0 to 1. */
+  drunk: number;
+  /** How far round the head can go. */
+  neck: number;
 }
 
 const set2 = (a: [number, number], x: number, y: number) => {
@@ -72,7 +76,7 @@ export function animate(o: Pose, i: PoseIn): Pose {
   set3(o.armL, -sw * 0.9 + br * 0.02, 0.1, 0.18 + go * 0.25);
   set3(o.armR, sw * 0.9 + br * 0.02, 0.1, 0.18 + go * 0.25);
   o.nod = i.headPitch + br * 0.015;
-  o.look = clamp(i.headYaw, -1.2, 1.2);
+  o.look = clamp(i.headYaw, -i.neck - 0.1, i.neck + 0.1);
   o.tilt = Math.sin(t * 0.6 + seed * 2) * 0.04;
 
   switch (i.stance) {
@@ -263,6 +267,20 @@ export function animate(o: Pose, i: PoseIn): Pose {
       break;
     case 'none':
       break;
+  }
+
+  if (i.drunk > 0) {
+    const k = i.drunk;
+    const s = t + seed * 7;
+    o.roll += (Math.sin(s * 1.7) * 0.17 + Math.sin(s * 3.1) * 0.07) * k;
+    o.lean += (Math.sin(s * 1.25) * 0.17 + Math.sin(s * 2.6) * 0.06) * k;
+    o.twist += Math.sin(s * 1.05) * 0.24 * k;
+    o.tilt += Math.sin(s * 1.9) * 0.4 * k;
+    o.nod += (0.12 + Math.sin(s * 1.45) * 0.25) * k;
+    o.lift -= (0.03 + Math.abs(Math.sin(s * 1.7)) * 0.035) * k;
+    // Knees that have given up on being told.
+    set2(o.legL, o.legL[0] + 0.12 * k, o.legL[1] + (0.22 + Math.sin(s * 2.1) * 0.18) * k);
+    set2(o.legR, o.legR[0] + 0.12 * k, o.legR[1] + (0.22 - Math.sin(s * 2.1) * 0.18) * k);
   }
 
   if (i.wobble > 0.02) {

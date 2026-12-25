@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { g } from '../core/ctx';
 import { matProp } from '../core/textures';
 import { clamp, damp, type V3 } from '../core/util';
+import type { Pullable } from './lift';
 
 const _p = new THREE.Vector3();
 const _d = new THREE.Vector3();
 
 /** A door on a hinge: pull it by the handle, shove it with a palm, or click it on desktop. Opens toward the player. */
-export class Swing {
+export class Swing implements Pullable {
   readonly root = new THREE.Group();
   /** How far open it is, and how fast it is going, in radians. */
   angle = 0;
@@ -37,6 +38,16 @@ export class Swing {
     this.stop = g.physics.staticBox(at.x + (side * w) / 2, at.y, at.z, w, h, 0.02);
   }
 
+  get verb() {
+    return this.open ? 'close' : 'open';
+  }
+  /** Moves the whole thing up or down, with whatever it is the front of. */
+  lift(y: number) {
+    if (this.at.y === y) return;
+    this.root.position.y = this.at.y = y;
+    const t = this.stop.translation();
+    this.stop.setTranslation({ x: t.x, y, z: t.z }, true);
+  }
   get open() {
     return this.angle > 0.3;
   }

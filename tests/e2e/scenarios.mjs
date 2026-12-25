@@ -11,7 +11,7 @@ export default [
         const b = d.visit(PEOPLE_BY_ID.priya, 1, []);
         const came = run(60, () => d.current === b && b.asked === 2);
         const it = b.brought[0];
-        it.ent.body.setTranslation({ x: 0.42, y: 1.05, z: 1.64 }, true);
+        it.ent.body.setTranslation({ x: 0.4, y: 1.05, z: 1.64 }, true);
         it.wake();
         run(1);
         const scans = game.stations.scans.length;
@@ -20,7 +20,7 @@ export default [
         const cash = game.items.all.filter((i) => i.def.id === 'cash');
         for (const c of cash) {
           c.wake();
-          c.ent.body.setTranslation({ x: 0.98, y: 1.1, z: 1.98 }, true);
+          c.ent.body.setTranslation({ x: 0.86, y: 1.1, z: 1.98 }, true);
           run(1);
         }
         const gone = run(60, () => !b.c.alive);
@@ -40,11 +40,16 @@ export default [
     run: async (page) => {
       const r = await page.evaluate(() => {
         sandbox();
-        const patty = item('patty', -0.85, 1.12, 3.68);
-        item('potato', 0.35, 1.3, 3.68);
-        const cup = item('cup', 2.2, 1.0, 2.74);
+        const patty = item('patty', -0.72, 1.12, 3.43);
+        item('potato', 0.17, 1.25, 3.43);
+        // The drinks machine comes up when the lever goes down.
+        const S = game.stations;
+        S.doors.find((d) => d.name === 'lever').toggle();
+        run(3);
+        const tap = S.buttons.find((b) => b.hint === 'coffee');
+        const cup = item('cup', tap.pos.x, 1.02, 3.31);
         run(0.5);
-        game.stations.buttons.find((b) => b.hint === 'coffee').press();
+        tap.press();
         run(8);
         const cook = patty.cook;
         const bun = item('bun', -0.98, 1.0, 1.63);
@@ -54,11 +59,13 @@ export default [
           item(id, -0.98, bun.pos.y + 0.12 + bun.stack.length * 0.02, 1.63);
           run(0.7);
         }
-        item('soup', 1.35, 1.0, 3.7);
+        S.doors.find((d) => d.name === 'lever').toggle();
+        run(3);
+        item('soup', 0.72, 1.02, 3.45);
         run(0.4);
         game.stations.buttons.find((b) => b.hint === 'microwave').press();
         run(5);
-        return { cook, fries: game.items.all.some((i) => i.def.id === 'fries' && i.fried), coffee: [cup.fill, cup.level], stack: bun.stack.map((i) => i.def.id), soup: game.items.all.some((i) => i.def.id === 'soup' && i.pos.z > 3.4 && i.pos.x > 1.1 && i.pos.x < 1.6), bad: sane() };
+        return { cook, fries: game.items.all.some((i) => i.def.id === 'fries' && i.fried), coffee: [cup.fill, cup.level], stack: bun.stack.map((i) => i.def.id), soup: game.items.all.some((i) => i.def.id === 'soup' && i.pos.z > 3.4 && i.pos.x > 0.4 && i.pos.x < 1.1), bad: sane() };
       });
       assert(r.cook > 0.7 && r.cook < 1.6, `patty cooked to ${r.cook}`);
       assert(r.fries, 'potato became fries');
@@ -192,10 +199,10 @@ export default [
             for (const f of c.order.food) {
               const R = { burger: ['bun', 'patty', 'bun'], cheeseburger: ['bun', 'patty', 'cheese', 'bun'], works: ['bun', 'patty', 'cheese', 'lettuce', 'tomato', 'bun'], hotdog: ['hbun', 'sausage'], dogsauce: ['hbun', 'sausage'], fries: ['fries'] }[f];
               if (!R) {
-                const cup = item('cup', -0.85, 1.0, 1.6);
+                const cup = item('cup', -0.52, 1.0, 1.63);
                 cup.fill = f;
                 cup.level = 1;
-              } else R.slice(1).reduce((y, id) => (item(id, -1.1, y, 1.63).cook = 1.1, run(0.4), y + 0.03), (item(R[0], -1.1, 1.0, 1.63), run(0.4), 1.1));
+              } else R.slice(1).reduce((y, id) => (item(id, -0.8, y, 1.63).cook = 1.1, run(0.4), y + 0.03), (item(R[0], -0.8, 1.0, 1.63), run(0.4), 1.1));
             }
             for (const it of c.brought) game.stations.scan(it);
             run(0.2);
@@ -254,12 +261,12 @@ export default [
         const [micro, cup] = S.doors;
         const start = S.buttons.find((b) => b.hint === 'microwave');
         // Is there anything solid between the player and what is inside?
-        const seen = (x, y) => game.physics.cast({ x, y, z: 3.2 }, { x: 0, y: 0, z: 1 }, 0.62, 0xffffffff)?.ent?.type ?? 'nothing';
-        out.shut = [micro.open, seen(1.35, 1.12), seen(0.5, 0.25)];
+        const seen = (x, y) => game.physics.cast({ x, y, z: 3.0 }, { x: 0, y: 0, z: 1 }, 0.6, 0xffffffff)?.ent?.type ?? 'nothing';
+        out.shut = [micro.open, seen(0.72, 1.12), seen(-0.4, 0.25)];
         micro.toggle();
         cup.toggle();
         run(1.5);
-        out.open = [micro.open, seen(1.35, 1.12), seen(0.5, 0.25)];
+        out.open = [micro.open, seen(0.72, 1.12), seen(-0.4, 0.25)];
         // It shuts itself to run, and stops if you open it half way.
         start.press();
         run(1);
@@ -270,7 +277,7 @@ export default [
         // Grill: off means off, once it has cooled.
         S.grill.press();
         run(5);
-        const patty = item('patty', -0.85, 1.12, 3.68);
+        const patty = item('patty', -0.72, 1.12, 3.43);
         run(4);
         out.cold = patty.cook;
         S.grill.press();
@@ -278,7 +285,7 @@ export default [
         out.hot = patty.cook;
         S.fryer.press();
         run(5);
-        const potato = item('potato', 0.35, 1.2, 3.68);
+        const potato = item('potato', 0.17, 1.2, 3.43);
         run(4);
         out.soggy = [potato.heat, potato.gone];
         S.fryer.press();
@@ -287,12 +294,10 @@ export default [
         S.buttons.find((b) => b.hint === 'lights').press();
         run(1);
         out.dark = game.store.switched;
-        // Bread, meat and toppings are all along the near edge.
-        const reach = (id) => {
-          const b = S.bins.find((b) => b.id === id).pos;
-          return Math.hypot(Math.max(-2 - b.x, 0, b.x - 2), Math.max(1.95 - b.z, 0, b.z - 3.4));
-        };
-        out.reach = Math.max(...['bun', 'patty', 'cheese', 'lettuce', 'tomato', 'hbun', 'sausage'].map(reach));
+        // Everything for a meal is within arm's length of one spot or a step to the left of it.
+        const from = [[-0.45, 1.4, 3.05], [0.45, 1.4, 3.05]];
+        const reach = (p) => Math.min(...from.map(([x, y, z]) => Math.hypot(p.x - x, p.y - y, p.z - z)));
+        out.reach = Math.max(...S.bins.map((b) => reach(b.pos)), ...S.buttons.filter((b) => ['microwave', 'coffee', 'cola', 'slush'].includes(b.hint)).map((b) => reach(b.pos)));
         S.grill.set(false);
         game.director.startNight(0);
         run(0.2);
@@ -310,7 +315,7 @@ export default [
       assert.deepEqual(r.soggy, [0, false]);
       assert(r.fries);
       assert(r.dark < 0.05);
-      assert(r.reach < 0.22, `${r.reach} m past the edge`);
+      assert(r.reach < 0.9, `${r.reach} m away`);
       assert.deepEqual(r.reset, [true, true, true, false]);
       assert.equal(r.bad, '');
     },
@@ -427,6 +432,7 @@ export default [
           h.holdItem(it, true);
           run(0.2);
           const hp = m.hp;
+          it.pos.copy(m.rig.pos[1]).z += 0.3;
           it.ent.pv.set(0, 0, -6);
           h.vel.set(0, 0, -6);
           onContact(it.ent, m.rig.ents ? m.rig.ents[1] : m.ents[1]);
@@ -790,6 +796,10 @@ export default [
         let [d, b] = go();
         out.eyes = b.c.eyes;
         const pay = d.stats.pay;
+        // Once could be an accident. Twice is an accusation.
+        b.scanned();
+        run(1);
+        out.nervous = [d.stats.pay - pay, b.phase];
         b.scanned();
         out.bonus = d.stats.pay - pay;
         out.warned = run(5, () => game.cast.monsters.length > 0) > 1.8;
@@ -811,7 +821,156 @@ export default [
         out.names = out.names.size > 1;
         return out;
       });
-      assert.deepEqual(r, { shout: [], names: true, eyes: true, bonus: 3, warned: true, sprung: true, over: true, innocent: [true, 0, false] });
+      assert.deepEqual(r, { shout: [], names: true, eyes: true, nervous: [0, 'wait'], bonus: 5, warned: true, sprung: true, over: true, innocent: [true, 0, false] });
+    },
+  },
+  {
+    name: 'clues: odd talk and no masks slipping, no reflection, cold skin, and the wrong hands',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const out = {};
+        const lines = [];
+        const say = game.ui.say.bind(game.ui);
+        game.ui.say = (w, t, ...x) => (lines.push([w, t]), say(w, t, ...x));
+        const wait = (sly) => {
+          const d = sandbox();
+          d.tune = { ...d.tune, sly };
+          lines.length = 0;
+          const b = d.sendImpostor('ghoul', 1, []);
+          run(60, () => b.asked === 2);
+          const h = d.visit(PEOPLE_BY_ID.doug, 1, []);
+          run(6);
+          return [b, h, d];
+        };
+        // Until the fight starts nobody pulls a face, and what it says gets stranger without shouting.
+        for (const sly of [0, 1]) {
+          const [b] = wait(sly);
+          let faces = 0;
+          let odd = 0;
+          let watched = 0;
+          let n = 0;
+          run(16, () => {
+            if (b.phase !== 'wait') return true;
+            n++;
+            faces += b.c.acting === 'twitch' || b.c.mood === 'wrong';
+            watched += b.c.tells.still || b.c.tells.mute || b.c.tells.sideways || b.c.tells.crook > 0.1;
+          });
+          odd = lines.filter(([w, t]) => w === b.c && b.told.includes(t)).length;
+          out[sly ? 'sly' : 'plain'] = [n > 72 * 10, faces, odd > 0, watched > n / 3];
+        }
+        const [b, h, d] = wait(1);
+        out.temp = [b.c.temp < 25, h.c.temp > 35 && h.c.temp < 38];
+        // The mirror behind the counter shows one of them.
+        const eye = new THREE.Layers();
+        eye.set(4);
+        out.mirror = [b, h].map((x) => x.c.rig.mesh.layers.test(eye));
+        // The cameras show both.
+        eye.set(3);
+        out.monitor = [b, h].map((x) => x.c.rig.mesh.layers.test(eye));
+        const C = game.stations.clues;
+        out.left = C.prints.length > 1 && C.prints.every((p) => p.wrong && p.who === b);
+        const at = C.prints.find((p) => !p.on).at;
+        const shown = () => C.marks.map((m) => (m.visible ? m.count : 0));
+        const from = at.clone().add({ x: 0.1, y: 0.4, z: 0.5 });
+        C.update(0.1);
+        out.dark = shown();
+        C.shine(from, at.clone().sub(from).normalize());
+        C.update(0.01);
+        out.lit = shown()[1] > 0 && shown()[0] === 0;
+        out.bad = sane();
+        return out;
+      });
+      assert.deepEqual(r, { plain: [true, 0, true, true], sly: [true, 0, true, true], temp: [true, true], mirror: [false, true], monitor: [true, true], left: true, dark: [0, 0], lit: true, bad: '' });
+    },
+  },
+  {
+    name: 'cameras: it walks in when nobody watches, and backs off when somebody does',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const out = {};
+        const d = sandbox();
+        d.box.monsters = true;
+        d.box.heat = 100;
+        d.nextFoe = 1e9;
+        d.tune = { ...d.tune, stalk: 1 };
+        const s = d.stalker;
+        const C = game.stations.cameras;
+        const flip = () => game.stations.buttons.find((b) => b.hint === 'next camera').press();
+        const look = (at) => {
+          const p = new THREE.Vector3();
+          C.screen.getWorldPosition(p);
+          stand(0.95, 2.45);
+          const d = (at ?? p).sub(game.player.head);
+          stand(0.95, 2.45, Math.atan2(-d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z)));
+        };
+        s.reset(0);
+        const send = (at) => {
+          s.reset(0);
+          run(0.1);
+          s.at = at;
+          s.near = 0.6;
+        };
+        // On the wrong camera, looking at the screen does nothing.
+        C.view = 0;
+        send(1);
+        const eyes = (secs, stop) => run(secs, () => (look(), stop?.()));
+        eyes(3);
+        out.wrong = s.near > 0.6;
+        const names = [C.view];
+        for (let i = 0; i < 3; i++) flip(), run(0.5), names.push(C.view);
+        out.flips = names;
+        flip();
+        run(0.4);
+        out.gone = eyes(6, () => !s.at) > 1;
+        // The other one, on the right camera, with your back to it.
+        send(2);
+        C.view = 2;
+        const count = game.cast.monsters.length;
+        run(40, () => (stand(0, 2.6, Math.PI), !s.at));
+        out.inside = [s.at, game.cast.monsters.length - count];
+        out.bad = sane();
+        return out;
+      });
+      assert.deepEqual(r, { wrong: true, flips: [0, 1, 2, 0], gone: true, inside: [null, 1], bad: '' });
+    },
+  },
+  {
+    name: 'brawl: monsters hang loose the whole time and still stay on their feet',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const out = {};
+        for (const id of ['ghoul', 'long', 'gremlin', 'trench', 'copycat', 'boss']) {
+          sandbox();
+          stand(0, 2.72, id === 'copycat' ? Math.PI : 0);
+          const m = game.cast.monster(id, { x: 0, z: -2.5 });
+          m.brain.think = () => {};
+          m.goTo(null);
+          run(2);
+          let limp = 0;
+          let n = 0;
+          let falls = 0;
+          let was = m.body;
+          let lo = 9;
+          let hi = -9;
+          run(12, () => {
+            n++;
+            limp += m.rig.muscle.slice(2).reduce((a, x) => a + x, 0) / 8;
+            const x = m.rig.pos[1].x - m.rig.pos[0].x;
+            lo = Math.min(lo, x);
+            hi = Math.max(hi, x);
+            falls += m.body !== 'up' && was === 'up';
+            was = m.body;
+          });
+          out[id] = [+(limp / n).toFixed(2), +(hi - lo).toFixed(2), falls];
+        }
+        return out;
+      });
+      for (const [id, [limp, sway, falls]] of Object.entries(r)) {
+        assert(limp < 0.62, `${id} is ${limp} stiff`);
+        assert(sway > 0.08, `${id} sways ${sway} m`);
+        assert.equal(falls, 0, `${id} fell over by itself`);
+      }
+      return JSON.stringify(r);
     },
   },
   {
@@ -1431,16 +1590,25 @@ export default [
             squeeze(false);
           } else if (/^HOLD IT UNDER/.test(t)) {
             const it = hand.grip.item;
-            go(at.clone().add(V({ x: -0.3, y: 0, z: 0 })).add(hand.pos).sub(it.pos));
+            // The machine faces the player: in from the front, back out the same way.
+            go(at.clone().add(V({ x: 0, y: 0, z: -0.3 })).add(hand.pos).sub(it.pos));
             go(at.clone().add(hand.pos).sub(it.pos));
             go(at.clone().add(V({ x: 0, y: -0.02, z: 0 })).add(hand.pos).sub(it.pos));
             squeeze(false);
-            go(at.clone().add(V({ x: -0.35, y: 0.2, z: 0 })));
+            go(at.clone().add(V({ x: 0, y: 0, z: -0.35 })));
           } else if (/^(PRESS|HIT THE BELL)/.test(t)) {
-            const side = t.startsWith('PRESS') ? V({ x: -0.2, y: 0, z: 0 }) : V({ x: 0, y: 0.25, z: 0 });
+            const side = t.startsWith('PRESS') ? V({ x: 0, y: 0, z: -0.2 }) : V({ x: 0, y: 0.25, z: 0 });
             go(at.clone().add(side));
             go(at, 1);
             go(at.clone().add(side));
+          } else if (/^PULL/.test(t)) {
+            squeeze(false);
+            go(at.clone().add(V({ x: 0, y: 0, z: -0.2 })));
+            go(at);
+            squeeze(true);
+            for (let a = 0.2; a < 1.4; a += 0.2) go(at.clone().add(V({ x: 0, y: -0.36 * (1 - Math.cos(a)), z: -0.36 * Math.sin(a) })));
+            squeeze(false);
+            run(2);
           } else if (/^TIP/.test(t)) {
             // Upside down over the food, nozzle first.
             go(at.clone().add(V({ x: 0, y: 0.4, z: 0 })));
@@ -1474,19 +1642,20 @@ export default [
           peak = Math.max(peak, game.physics.world.bodies.len());
           return false;
         };
-        // Ignored customers have to give up by themselves. The most patient one waits about 210 seconds from when they
-        // are asked at the counter, and impostors ahead of them can hold up the line for a while before that.
+        // Ignored customers have to give up by themselves, each when their own patience says so: up to 242 seconds for the
+        // most patient one with a hot order, counted from when they ask. Impostors ahead of them can hold up the line before that.
+        const limit = ({ brain: b }) => (b.who?.patience ?? 95) * (b.v.patienceMul ?? 1) * (1 + b.order.food.length * 0.4) + 5;
         const asked = new Map();
-        let waited = 0;
+        let waited = -999;
         const gaveUp = run(600, (t) => {
           watch();
           for (const c of seen) {
             if (!c.human) continue;
             if (c.brain.asked === 2 && !asked.has(c)) asked.set(c, t);
-            if (asked.has(c)) waited = Math.max(waited, t - asked.get(c));
+            if (asked.has(c)) waited = Math.max(waited, t - asked.get(c) - limit(c));
             if (c.brain.phase === 'leave') return true;
           }
-          return waited > 240;
+          return waited > 0;
         });
         const idle = seen.size;
         // Now do the job: ring people up, and see off anything that is not a person.
@@ -1503,7 +1672,7 @@ export default [
         return { idle, gaveUp, waited, busy: seen.size - idle, served: d.stats.served, peak, bad: sane() };
       });
       assert(r.gaveUp > 0, 'nobody walked out');
-      assert(r.waited <= 240, `somebody was still waiting after ${r.waited} seconds at the counter`);
+      assert(r.waited <= 0, `somebody waited ${r.waited} seconds longer than they should have`);
       assert(r.busy >= 12, `only ${r.busy} visitors in seven busy minutes`);
       assert(r.served >= 8, `only served ${r.served}`);
       assert(r.peak < 700, `${r.peak} bodies`);

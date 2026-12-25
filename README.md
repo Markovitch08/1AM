@@ -10,11 +10,13 @@ Built for Quest 3 and 3S in the headset's own browser. It also runs on a compute
 
 ## Playing
 
-**Story** is seven nights. Your manager phones, customers arrive, the clock stops, and somebody in the queue is not a customer. Each night adds something: hot food, ghosts, the security monitor, blackouts, copycats, and the Regional Manager.
+**Story** is seven nights. Your manager phones, customers arrive, the clock stops, and somebody in the queue is not a customer. Each night adds something: hot food, ghosts, the security cameras, blackouts, copycats, and the Regional Manager.
 
 The game mostly leaves you to work it out. If you get stuck on the same step for a while, a yellow marker shows up for a few seconds. An arrow at the edge of view means something is right behind you. Set Options > Guide to `always` for every step or `off` for none. The pause board has a reminder of what is new tonight. Ring the bell, or put the phone back, to cut the nightly call short.
 
-From the second night customers keep arriving while you fight, and ghouls start to box: they string blows together, circle, go low when your hands are high, and cover their faces. Hit them in the stomach, or hit them mid-swing. From the fourth, some impostors look and talk like anyone else.
+From the second night customers keep arriving while you fight, and ghouls start to box: they string blows together, circle, go low when your hands are high, and cover their faces. Hit them in the stomach, or hit them mid-swing. From the fourth, some impostors look and mostly talk like anyone else.
+
+![Something standing in the stockroom, on the security monitor](docs/camera.jpg)
 
 **Hard** is a button on the title board, with its own grades. People wait less and want more, nearly every impostor is convincing, raids are bigger, enemies fake more punches, you heal slowly, and two knockouts end the shift.
 
@@ -36,13 +38,16 @@ Things worth knowing:
 - Slide products over the red glass to scan them, then hit the gold bell. Cash goes in the drawer.
 - Food goes on the orange mat. Recipes are on the wall behind you. Pink is raw, black is burnt.
 - Customers can be hit. They complain, then warn you, then fight back. Knock one out and they are gone for the night, and they remember you on the next one.
-- Impostors have glowing eyes on the security monitor. The red button locks the front door.
-- The scan gun exposes an impostor, and pays a bonus for a convincing one. Real customers lose patience when you scan them.
+- Nobody pulls a scary face to warn you. Listen to what customers say and watch how they stand: an impostor never looks away, and gets small things wrong.
+- To be sure, test them. Impostors have glowing eyes on the shop floor camera and no reflection in the round mirror behind you. The scan gun takes a temperature, and people are about 36. The purple torch shows handprints on the shopping, and people have five fingers.
+- Scan an impostor twice and it panics: you get a bonus and it starts the fight hurt. Real customers lose patience when you scan them.
+- The green button by the monitor flips between three cameras. From the fourth night something comes closer in the car park or the stockroom while nobody is watching it. Keep it on the screen until it leaves, or it comes in. The red button locks the front door.
 - Ghosts can only be hit while they glow. Copycats only move when you are not looking.
 - Monsters finish a swing even if you hit them, and wrench free if you hold on too long. Wear one down first, then throw it.
 - Walls, windows and shelves break if you throw somebody hard enough. Dale has insurance: it hardly touches your grade and never your pay.
 - Cash you put in the drawer is yours to keep. Spend it on bats and worse under **Weapons**, on the title and end-of-night boards. What you buy hangs on the wall behind the counter for good.
 - Hit the radio to change the station.
+- The microwave and the drinks machine share one gap in the counter. Pull the red lever to swap them.
 - Doors open: pull the microwave or the double cupboard by the handle, shove them shut with a palm. On a flat screen, click them.
 - The grill, the fryer and the shop lights have switches. Nothing cooks on a cold grill.
 

@@ -21,6 +21,7 @@ import { loadHands } from './player/handmodel';
 import { Player } from './player/player';
 import { Items } from './world/items';
 import { Nav } from './world/nav';
+import { FILMED, REFLECTED } from './world/cameras';
 import { Stations } from './world/stations';
 import { Store } from './world/store';
 
@@ -79,15 +80,17 @@ async function boot() {
   g.director = new Director();
   g.sfx.volume = g.player.settings.volume;
 
-  // The security cameras see layer 3: the building and the people, not the loose stock.
+  // The security cameras and the mirror see the building and the people, not the loose stock.
   g.scene.traverse((o) => {
-    if (o instanceof THREE.Light || (o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh))) o.layers.enable(3);
+    if (o instanceof THREE.Light || (o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh))) for (const l of [FILMED, REFLECTED]) if (!o.userData.set) o.layers.enable(l);
   });
-  g.camera.traverse((o) => o.layers.disable(3));
-  g.director.board.root.traverse((o) => o.layers.disable(3));
-  g.director.guide.root.traverse((o) => o.layers.disable(3));
-  // The feed cannot film the screen it is being drawn on.
-  g.stations.monitor.layers.disable(3);
+  for (const r of [g.camera, g.director.board.root, g.director.guide.root])
+    r.traverse((o) => {
+      o.layers.disable(FILMED);
+      o.layers.disable(REFLECTED);
+    });
+  // The feed cannot film the screen it is being drawn on, nor the mirror itself.
+  for (const o of [g.stations.cameras.screen, g.stations.cameras.mirror]) for (const l of [FILMED, REFLECTED]) o.layers.disable(l);
 
   g.director.title();
   g.director.board.hide();
@@ -234,6 +237,7 @@ function step(real: number, xr?: XRFrame) {
   g.director.guide.update(dt);
   g.ui.update(g.cast.headOf);
   g.sfx.listen(g.camera);
+  g.sfx.ambient(dt, g.store.creep);
   if (!hud.hidden) {
     if (hint.textContent !== p.hint) hint.textContent = p.hint;
     health.classList.toggle('on', p.health < 100);

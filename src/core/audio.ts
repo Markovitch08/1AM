@@ -276,7 +276,7 @@ export class Sfx {
   }
 
   /** Continuous noise source (sizzle, hum) whose level is set each frame. */
-  loop(key: string, p: V3, make: 'sizzle' | 'hum' | 'microwave', level: number) {
+  loop(key: string, p: V3, make: 'sizzle' | 'hum' | 'microwave' | 'tube', level: number) {
     if (!this.ready) return;
     let l = this.loops.get(key);
     if (!l) {
@@ -295,7 +295,7 @@ export class Sfx {
         s.connect(f).connect(gain);
         s.start();
       } else {
-        for (const [fr, v] of make === 'hum' ? [[60, 0.5], [120, 0.3], [181, 0.09]] : [[118, 0.5], [236, 0.4], [354, 0.2]]) {
+        for (const [fr, v] of make === 'hum' ? [[60, 0.5], [120, 0.3], [181, 0.09]] : make === 'tube' ? [[240 + p.x * 0.4, 0.5], [480 + p.x, 0.22], [961, 0.06]] : [[118, 0.5], [236, 0.4], [354, 0.2]]) {
           const o = this.ac.createOscillator();
           const v2 = this.ac.createGain();
           o.type = 'triangle';
@@ -312,8 +312,27 @@ export class Sfx {
   }
 
   private wind!: GainNode;
+  private rumble!: GainNode;
+  private nextOdd = 5;
+  private nextCycle = 14;
+  private cooling = true;
   private ambience() {
     this.loop('fridge', { x: -5, y: 1, z: -2.4 }, 'hum', 0.16);
+    // Strip lights, one either side, never quite in tune with each other.
+    this.loop('lampL', { x: -3.2, y: 2.9, z: 0.4 }, 'tube', 0.035);
+    this.loop('lampR', { x: 3.2, y: 2.9, z: 0.4 }, 'tube', 0.03);
+    // The motorway, somewhere past the houses.
+    const road = this.ac.createBufferSource();
+    road.buffer = this.noise;
+    road.loop = true;
+    road.playbackRate.value = 0.4;
+    const low = this.ac.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = 130;
+    this.rumble = this.ac.createGain();
+    this.rumble.gain.value = 0.07;
+    road.connect(low).connect(this.rumble).connect(this.out);
+    road.start();
     const s = this.ac.createBufferSource();
     s.buffer = this.noise;
     s.loop = true;
@@ -325,6 +344,153 @@ export class Sfx {
     this.wind.gain.value = 0.015;
     s.connect(f).connect(this.wind).connect(this.out);
     s.start();
+  }
+
+  /** The noises a shop makes when there is nobody in it. After one o'clock there is somebody in it. */
+  ambient(dt: number, creep: number) {
+    if (!this.ready) return;
+    if ((this.nextCycle -= dt) <= 0) {
+      // The fridge motor cuts out, and you only notice it was on because it has stopped.
+      this.cooling = !this.cooling;
+      this.nextCycle = this.cooling ? rand(22, 40) : rand(9, 16);
+      const f = { x: -5, y: 0.6, z: -2.4 };
+      this.loop('fridge', f, 'hum', this.cooling ? 0.16 : 0.03);
+      const n = this.panner(f);
+      this.tone(n, 'triangle', 95, 38, 0.3, 0.3);
+      for (let i = 1; i < 4; i++) this.tone(n, 'triangle', 80, 45, 0.09, 0.16 / i, i * 0.11);
+    }
+    if ((this.nextOdd -= dt) > 0) return;
+    this.nextOdd = creep ? rand(3.5, 8) : rand(5, 12);
+    pick(creep && chance(0.65) ? this.wrongNoises : this.shopNoises)();
+  }
+  private away = (r = 8): V3 => ({ x: rand(-r, r), y: 1, z: rand(-16, -9) });
+  private shopNoises = [
+    // A car goes by and does not stop.
+    () => {
+      const side = chance(0.5) ? 1 : -1;
+      const n = this.panner({ x: -11 * side, y: 0.5, z: -13 });
+      const t = this.ac.currentTime;
+      n.positionX.setValueAtTime(-11 * side, t);
+      n.positionX.linearRampToValueAtTime(11 * side, t + 3.4);
+      this.swell(n, 'lowpass', 420, 3.4, 1.6);
+      this.swell(n, 'bandpass', 1400, 3, 0.3);
+    },
+    // Dog, two gardens over.
+    () => {
+      const n = this.panner(this.away());
+      const k = 2 + Math.floor(rand(0, 3));
+      for (let i = 0; i < k; i++) {
+        this.tone(n, 'sawtooth', 420, 210, 0.13, 0.5, i * 0.36);
+        this.hiss(n, 'bandpass', 900, 500, 2, 0.12, 0.5, i * 0.36);
+      }
+    },
+    // Siren going to somewhere more important.
+    () => {
+      const n = this.panner({ x: rand(-9, 9), y: 2, z: -17 });
+      for (let i = 0; i < 5; i++) {
+        this.tone(n, 'triangle', 620, 910, 0.5, 0.3, i);
+        this.tone(n, 'triangle', 910, 620, 0.5, 0.3, i + 0.5);
+      }
+    },
+    // Pipes.
+    () => {
+      const n = this.panner({ x: rand(-4, 4), y: 2.9, z: 3.5 });
+      let at = 0;
+      for (let i = 0; i < 4; i++) this.tone(n, 'triangle', rand(300, 420), 180, 0.12, 0.28, (at += rand(0.1, 0.34)));
+    },
+    // The roof settles.
+    () => {
+      const n = this.panner({ x: rand(-4, 4), y: 3, z: rand(-4, 2) });
+      this.tone(n, 'sawtooth', 88, 132, 0.55, 0.12);
+      this.hiss(n, 'bandpass', 500, 800, 9, 0.5, 0.4);
+    },
+    // Ice drops in the freezer.
+    () => {
+      const n = this.panner({ x: 5, y: 0.6, z: -3.7 });
+      for (let i = 0; i < 6; i++) this.hiss(n, 'bandpass', rand(1500, 3200), 900, 5, 0.05, 0.4, rand(0, 0.35));
+    },
+    // The front doors move in the wind.
+    () => {
+      const n = this.panner({ x: 0, y: 1.2, z: -5 });
+      for (let i = 0; i < 5; i++) this.hiss(n, 'bandpass', 700, 380, 3, 0.05, 0.4, i * 0.09);
+      this.swell(n, 'bandpass', 300, 2.2, 0.5);
+    },
+    // A tap that nobody has ever found.
+    () => {
+      const n = this.panner({ x: 3.4, y: 0.6, z: 3.6 });
+      for (let i = 0; i < 5; i++) this.tone(n, 'sine', 1250, 560, 0.05, 0.22, i * 0.62);
+    },
+  ];
+  private wrongNoises = [
+    // Footsteps along the next aisle. There is nobody in the next aisle.
+    () => {
+      const z = rand(-3, -1);
+      const x0 = rand(-4, 4);
+      for (let i = 0; i < 6; i++) {
+        const n = this.panner({ x: x0 + i * 0.35, y: 0, z });
+        this.tone(n, 'triangle', 100, 48, 0.1, 0.45, i * 0.47);
+        this.hiss(n, 'lowpass', 900, 300, 1, 0.07, 0.25, i * 0.47);
+      }
+    },
+    // Whispering, close, from the side you are not facing.
+    () => {
+      const f = this._f;
+      const s = chance(0.5) ? 1 : -1;
+      const n = this.panner({ x: this._p.x - f.x * 0.8 - f.z * s, y: this._p.y, z: this._p.z - f.z * 0.8 + f.x * s });
+      let at = 0;
+      for (let i = 0; i < 9; i++) this.hiss(n, 'bandpass', rand(1500, 3600), rand(1200, 3000), 4, rand(0.08, 0.2), 0.16, (at += rand(0.09, 0.2)));
+    },
+    // Something heavy being dragged across the roof.
+    () => {
+      const n = this.panner({ x: rand(-3, 3), y: 3.2, z: rand(-3, 2) });
+      this.swell(n, 'bandpass', 210, 2.6, 1.6);
+      this.tone(n, 'sawtooth', 52, 38, 2.2, 0.16);
+    },
+    // Breathing.
+    () => {
+      const n = this.panner({ x: rand(-4, 4), y: 1.7, z: rand(-3, 0) });
+      this.swell(n, 'bandpass', 700, 1.3, 0.35);
+      this.swell(n, 'bandpass', 430, 1.7, 0.4, 1.5);
+    },
+    // A chair, in the stockroom.
+    () => {
+      const n = this.panner({ x: 4, y: 0.4, z: 4.6 });
+      this.tone(n, 'sawtooth', 240, 330, 0.5, 0.16);
+      this.tone(n, 'triangle', 90, 40, 0.2, 0.5, 0.75);
+    },
+    // Three notes of something from childhood.
+    () => {
+      const n = this.panner({ x: rand(-5, 5), y: 1, z: rand(-4, -1) });
+      [988, 784, 830].forEach((f, i) => this.tone(n, 'sine', f, f * 0.985, 0.9, 0.12, i * 0.55));
+    },
+  ];
+  /** Noise that comes up and goes away again. */
+  private swell(dst: AudioNode, type: BiquadFilterType, f0: number, dur: number, vol: number, delay = 0) {
+    const t = this.ac.currentTime + delay;
+    const s = this.ac.createBufferSource();
+    s.buffer = this.noise;
+    s.loop = true;
+    const f = this.ac.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = f0;
+    const v = this.ac.createGain();
+    v.gain.value = 0;
+    v.gain.setValueAtTime(0, t);
+    v.gain.linearRampToValueAtTime(vol, t + dur * 0.45);
+    v.gain.linearRampToValueAtTime(0, t + dur);
+    s.connect(f).connect(v).connect(dst);
+    s.start(t);
+    s.stop(t + dur + 0.02);
+  }
+  /** The thing on the cameras has moved. Louder the closer it has got. */
+  footfall(p: V3, near: number) {
+    if (this.gate('footfall', 0.5)) return;
+    const n = this.panner(p);
+    const v = 0.5 + near * 1.6;
+    for (const d of [0, 0.42]) {
+      this.tone(n, 'triangle', 74, 34, 0.26, v, d);
+      this.hiss(n, 'lowpass', 700, 180, 1, 0.16, v * 0.5, d);
+    }
   }
 
   // ---- The radio. Everything on it sags and sours as `creep` goes up. ----

@@ -56,20 +56,22 @@ export class Cast {
     const who = d.act;
     const c = new Character(s, { name: d.name, look: d.look, human: false, hp: 60, speed: who?.speed ?? 1.05, pitch: who?.pitch ?? (id === 'copycat' ? 1 : 0.8), stance: who?.stance ?? 'normal' }, this.door(), 0, true);
     c.goo = m.goo;
-    const b = new CustomerBrain(c, { person: null, products, food, disguise: d, reveal: (x, ambush) => this.reveal(x, id, ambush) });
+    const b = new CustomerBrain(c, { person: null, products, food, disguise: d, as: id, reveal: (x, ambush, rattled) => this.reveal(x, id, ambush, rattled) });
     c.brain = b;
     this.active.push(c);
     return b;
   }
 
   /** Mask off. */
-  reveal(c: Character, id: MonsterId, ambush = false) {
+  /** `rattled`: found out before it was ready, it starts the fight in a worse state. */
+  reveal(c: Character, id: MonsterId, ambush = false, rattled = false) {
     const m = MONSTERS[id];
     const p = c.rig.pos[0].clone();
     g.fx.emit('smoke', p, 18, 0x2a2030, 2);
     g.fx.emit('goo', p, 14, m.goo, 2.4);
     const look = id === 'copycat' ? { ...c.rig.look, blank: true } : lookOf(m);
     c.morph(look, { name: m.title, hp: m.hp, speed: m.speed, pitch: m.pitch, stance: m.stance });
+    if (rattled) c.hp *= 0.75;
     this.arm(c, id, ambush);
     g.store.flicker(1);
     g.sfx.sting();

@@ -18,7 +18,7 @@ CAST = {
     15: dict(id='tourist'), 16: dict(id='tess'), 17: dict(id='jade'), 18: dict(id='earl'), 19: dict(id='abernathy'),
     20: dict(id='omar'), 21: dict(id='gertrude'), 22: dict(id='raven'), 23: dict(id='rosa'), 31: dict(id='officer'),
     32: dict(id='deputy'), 33: dict(id='priya'), 34: dict(id='gus'),
-    24: dict(id='ghoul', tall=1.88, s=1.04, neck=0.825), 25: dict(id='gremlin', tall=0.9, s=0.5, head=1.55, ooze=[0.55, 0.85, 0.2]),
+    24: dict(id='ghoul', tall=1.88, s=1.04, neck=0.825), 25: dict(id='gremlin', tall=1.32, s=0.74, head=1.4, ooze=[0.55, 0.85, 0.2]),
     26: dict(id='boss', tall=2.42, s=1.4), 27: dict(id='ghost', tall=1.82, s=1.02),
     28: dict(id='bear', tall=1.92, s=1.14, neck=0.8, ooze=[0.55, 0.85, 0.2]), 29: dict(id='handbear', tall=1.92, s=1.14, neck=0.8, ooze=[0.55, 0.85, 0.2]),
     30: dict(id='long', tall=2.4, s=1.1, neck=0.8, ooze=[0.6, 0.32, 1.1]),

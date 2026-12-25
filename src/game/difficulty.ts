@@ -17,6 +17,8 @@ export interface Tuning {
   feint: number;
   /** How well monsters box, from 0 to 1. */
   brawl: number;
+  /** How fast the thing on the cameras comes closer when nobody is watching it. */
+  stalk: number;
   /** Extra members in every raid. */
   pack: number;
   /** Odds of a customer wanting one more thing than the script says. */
@@ -48,6 +50,7 @@ export function tuning(night: number, hard: boolean): Tuning {
     feint: row(n, [0, 0, 0.12, 0.18, 0.24, 0.3, 0.3]),
     brawl: row(n, [0.3, 0.55, 0.68, 0.76, 0.84, 0.9, 0.95]),
     turns: 0.95,
+    stalk: row(n, [0, 0, 0, 0.7, 0.9, 1.05, 1.2]),
     pack: 0,
     extra: 0,
     robbed: 0,
@@ -67,6 +70,7 @@ export function tuning(night: number, hard: boolean): Tuning {
     feint: t.feint + 0.15,
     brawl: Math.min(1, t.brawl + 0.3),
     turns: 0.75,
+    stalk: t.stalk * 1.5,
     pack: 1,
     extra: row(n, [0.15, 0.3, 0.4, 0.5, 0.5, 0.6, 0.6]),
     robbed: 0.25,

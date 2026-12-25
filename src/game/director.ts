@@ -15,6 +15,7 @@ import { NIGHTS, type Beat, type Night } from './nights';
 import { grade, newStats, RECIPES, type NightStats, type RecipeId, type Remark } from './orders';
 import { LAST, tuning, type Tuning } from './difficulty';
 import { byId, PEOPLE, STRANGERS, type Person } from './people';
+import { Stalker } from './stalker';
 import { better, load, store, type Save } from './save';
 import { buy, canAfford, money, takeHome, WARES } from './shop';
 
@@ -60,6 +61,7 @@ export class Director {
   private smackAt = -9;
   /** How hard everything is right now. */
   tune: Tuning = tuning(0, false);
+  stalker = new Stalker();
   /** Strangers seen tonight, extra customers still to come mid-fight, and seconds until the next arrival in one. */
   private seen = new Set<string>();
   private walkIns = 0;
@@ -291,6 +293,7 @@ export class Director {
     this.current = null;
     this.repairAll();
     this.stats = newStats();
+    this.stalker.reset();
     this.beat = 0;
     this.gap = 2;
     this.t = 0;
@@ -530,6 +533,31 @@ export class Director {
     } else if (this.box.customers && people < 3) this.spawnRandomPerson();
   }
 
+  // ---- On the cameras ----
+  /** Whatever is out there comes closer while nobody has it on the monitor. */
+  private haunt(dt: number) {
+    const s = this.stalker;
+    // The first night with it, it waits for the clock to stick.
+    const on = this.state === 'shift' ? this.oneam || this.night > 3 : this.state === 'sandbox' && this.box.monsters && this.box.heat > 60;
+    if (!on) return void (s.at && s.reset());
+    const cam = g.stations.cameras;
+    const full = g.cast.monsters.length > 1 || g.cast.active.filter((c) => !c.out).length >= (g.lowPower ? 5 : 7);
+    const was = s.at;
+    const move = s.update(dt, this.tune.stalk, cam.watching(1) ? 1 : cam.watching(2) ? 2 : 0, full);
+    if (!move) return;
+    const spot = (s.at ?? was) === 1 ? { x: -0.6, y: 0.4, z: -6.4 } : { x: 3.6, y: 1, z: 3.6 };
+    if (move === 'step') g.sfx.footfall(spot, s.near);
+    else if (move === 'gone') g.sfx.beep(new THREE.Vector3(SPOT.cctv.x, TOP + 0.2, SPOT.cctv.z));
+    else {
+      const id = pick(this.state === 'sandbox' || this.night > 3 ? (['ghoul', 'long', 'ghost'] as const) : (['ghoul'] as const));
+      g.cast.monster(id, was === 1 ? { x: 0, z: -4.1 } : { x: 3.6, z: 3.2 });
+      g.store.flicker(1.6);
+      g.sfx.sting();
+      g.ui.announce('IT GOT IN', was === 1 ? 'Nobody was watching the car park.' : 'Nobody was watching the stockroom.', 3.5, '#ff5a4a');
+      this.meet(MONSTERS[id]);
+    }
+  }
+
   // ---- Things that happen ----
   /** Let the next in line past somebody who is stuck. */
   overtake(b: CustomerBrain) {
@@ -638,8 +666,8 @@ export class Director {
   }
   /** The player spotted a good impostor before it was ready. */
   caught() {
-    this.stats.pay += 3;
-    g.ui.announce('GOOD CATCH', 'That was not a person. $3 bonus.', 2.4, '#7dffb0');
+    this.stats.pay += 5;
+    g.ui.announce('GOOD CATCH', 'It was not ready for that. $5 bonus.', 2.4, '#7dffb0');
   }
   turnedAway() {
     this.stats.monstersOut++;
@@ -781,6 +809,7 @@ export class Director {
     else if (this.state === 'shift') this.runShift(dt);
     else if (this.state === 'sandbox') this.runSandbox(dt);
     else if (this.state === 'closing') this.runClosing(dt);
+    this.haunt(dt);
 
     if (this.state === 'shift' && !this.oneam) {
       // The evening runs normally until it does not.

@@ -1,4 +1,4 @@
-import type { Swing } from '../world/swing';
+import type { Pullable } from '../world/lift';
 import * as THREE from 'three';
 import { g } from '../core/ctx';
 import { GROUPS, L, RAPIER, type Ent } from '../core/physics';
@@ -14,7 +14,7 @@ export type Grip =
   | { t: 'item'; item: Item; rel: THREE.Matrix4 }
   | { t: 'char'; char: Character; part: number; local: THREE.Vector3 }
   | { t: 'furn'; furn: Furn; local: THREE.Vector3 }
-  | { t: 'door'; door: Swing }
+  | { t: 'door'; door: Pullable }
   | { t: 'climb'; at: THREE.Vector3; rect: Rect };
 
 const _v = new THREE.Vector3();
@@ -67,7 +67,7 @@ export class Hand {
     g.scene.add(this.model);
   }
 
-  private leaving: Swing | null = null;
+  private leaving: Pullable | null = null;
   /** Seconds until an opened hand can push things again. */
   private softT = 0;
 

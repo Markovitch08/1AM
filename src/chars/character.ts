@@ -42,6 +42,8 @@ export interface CharSpec {
 
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
+/** How much of its strength each part gives up when limp: torso, head, arms, legs. */
+const SLACK = [0.42, 0.72, 0.6, 0.7, 0.6, 0.7, 0.42, 0.45, 0.42, 0.45];
 
 export class Character {
   rig: Rig;
@@ -69,6 +71,13 @@ export class Character {
   thrownAt = -9;
   /** How hard it is to move, 0 to 1. People have none; monsters stay on their feet and finish their swings. */
   heft = 0;
+  /** How drunk it moves, 0 to 1: a ragdoll that is only just being held up, and only stiffens to throw a punch. */
+  limp = 0;
+  /** Small things people do that these do not. */
+  tells = { still: false, mute: false, crook: 0, sideways: false };
+  /** Body temperature, for the scan gun. */
+  temp = 36.6;
+  private glanceT = rand(2, 5);
   /** Until when it will not be put on the floor again by blows alone. */
   private steadyUntil = -9;
   private heldFor = 0;
@@ -231,13 +240,13 @@ export class Character {
     const m = this.rig.muscle;
     for (let i = 0; i < m.length; i++) {
       const link = i === part ? 1 : i === 0 || part === 0 ? 0.6 : 0.25;
-      m[i] = Math.min(m[i], 1 - clamp(strong * link * (1 - this.heft * 0.65), 0, 0.92));
+      m[i] = Math.min(m[i], 1 - clamp(strong * link * (1 - this.heft * 0.45), 0, 0.92));
     }
     _v.set(dir.x, dir.y, dir.z).normalize();
     if (src !== 'world' && src !== 'heat') {
       const b = this.rig.bodies[part];
       const lv = b.linvel();
-      const k = strong * (this.standing ? 3.4 * (1 - this.heft * 0.85) : 4.6 * (1 - this.heft * 0.4));
+      const k = strong * (this.standing ? 3.6 * (1 - this.heft * 0.7) : 5 * (1 - this.heft * 0.35));
       b.setLinvel({ x: lv.x + _v.x * k, y: lv.y + _v.y * k + strong * 0.6, z: lv.z + _v.z * k }, true);
       const t = this.rig.bodies[0];
       const tv = t.linvel();
@@ -339,7 +348,7 @@ export class Character {
     // The body may already be gone: popped, or swept up between nights.
     if (!v || !this.alive || !this.rig.live) return;
     // Thrown: the whole body leaves with the hand, with cartoon strength behind it.
-    const k = clamp(v.length() * 1.75, 0, 13.5) * (1 - this.heft * 0.45);
+    const k = clamp(v.length() * 1.75, 0, 13.5) * (1 - this.heft * 0.38);
     _v.copy(v).setLength(k);
     _v.y = _v.y * 0.7 + 1.5;
     this.rig.setVel(_v);
@@ -355,7 +364,7 @@ export class Character {
     const torso = this.rig.pos[0];
     this.held -= dt;
     // Beaten half to death, it no longer has the strength.
-    if (this.held > 0 && this.heft > 0 && !this.out && this.hp > this.maxHp * 0.35 && (this.heldFor += dt) > this.grip) this.wrench();
+    if (this.held > 0 && this.heft > 0.22 && !this.out && this.hp > this.maxHp * 0.35 && (this.heldFor += dt) > this.grip) this.wrench();
     this.hurtT -= dt;
     this.talkT -= dt;
     this.stun = Math.max(0, this.stun - dt * 7);
@@ -407,20 +416,32 @@ export class Character {
     // Muscles recover; a body knocked off its mark drags its feet along with it.
     const m = this.rig.muscle;
     const cap = this.body === 'rising' ? smooth(0, 1, this.rise) : 1;
-    for (let i = 0; i < m.length; i++) m[i] = Math.min(cap, m[i] + dt * (this.body === 'rising' ? 1.3 : 1.7));
+    // The drunk ones tense up for a swing and hang loose the rest of the time.
+    const tense = !!STRIKE[this.act] || this.act === 'guard' || this.act === 'throw' || !!this.hop || this.frozen;
+    for (let i = 0; i < m.length; i++) {
+      const top = tense ? 1 : 1 - this.limp * SLACK[i];
+      const back = this.body === 'rising' ? 1.3 : tense ? 4 : 1.7 - this.limp * 0.8;
+      m[i] = Math.min(cap, Math.max(Math.min(m[i], top), Math.min(top, m[i] + dt * back)));
+    }
 
     const yawTo = this.face ? Math.atan2(this.face.x - this.pos.x, this.face.z - this.pos.z) : this.yaw;
     const lookAt = g.player.head;
     const far = Math.hypot(lookAt.x - this.pos.x, lookAt.z - this.pos.z);
-    const watch = this.frozen ? 0 : far < 5 ? 1 : 0;
-    const wantYaw = watch ? clamp(wrapPi(Math.atan2(lookAt.x - this.pos.x, lookAt.z - this.pos.z) - this.yaw), -1.1, 1.1) : 0;
+    // People look about: at the shelves, at their feet. What is pretending never takes its eyes off you, however far its neck has to go.
+    this.glanceT -= dt;
+    if (this.glanceT < -1.3) this.glanceT = rand(2.5, 6);
+    const pretending = this.eyes && this.limp === 0;
+    const away = !this.eyes && this.glanceT < 0 && !this.talking && this.stance !== 'fight';
+    const watch = this.frozen ? 0 : pretending ? (far < 14 ? 1 : 0) : far < 5 ? 1 : 0;
+    const neck = pretending ? 2 : 1.1;
+    const wantYaw = away ? (this.seed % 2 < 1 ? 0.8 : -0.8) : watch ? clamp(wrapPi(Math.atan2(lookAt.x - this.pos.x, lookAt.z - this.pos.z) - this.yaw), -neck, neck) : 0;
     const wantPitch = watch ? clamp(-(lookAt.y - this.rig.pos[1].y) / Math.max(0.6, far), -0.6, 0.6) : 0;
     this.headYaw += (wantYaw - this.headYaw) * damp(6, dt);
     this.headPitch += (wantPitch - this.headPitch) * damp(6, dt);
     if (!this.frozen && (this.speedNow < 0.3 || this.strafe || this.act !== 'none')) this.yaw += wrapPi(yawTo - this.yaw) * damp(7, dt);
 
     animate(this.pose, {
-      t: this.frozen ? 0 : g.time,
+      t: this.frozen || (this.tells.still && !this.talking) ? 0 : g.time,
       seed: this.seed,
       stance: this.frozen ? 'frozen' : this.stance,
       walk: this.walked,
@@ -431,7 +452,10 @@ export class Character {
       headPitch: this.headPitch,
       talking: this.talking,
       wobble: this.wobble,
+      drunk: this.frozen || this.body !== 'up' ? 0 : this.limp * (tense ? 0.3 : 1),
+      neck,
     });
+    this.pose.tilt += this.tells.crook;
     this.rig.solve(this.pose, this.pos, this.yaw);
     this.rig.drive(dt, 1);
     this.faceUpdate(dt);
@@ -454,7 +478,7 @@ export class Character {
       this.pos.z = s.z;
     }
     // Launched well off its feet: stop pretending to stand.
-    if (this.body === 'up' && (d > 0.75 || Math.abs(t.y - e.y) > 0.6)) this.knockDown(1.1);
+    if (this.body === 'up' && (d > 0.75 + this.limp * 0.3 || Math.abs(t.y - e.y) > 0.6)) this.knockDown(1.1);
   }
 
   /** Fallen shelves count as floor when finding a way, so when one is propped across the only gap: over the top. */
@@ -523,6 +547,14 @@ export class Character {
         this.pos.z = s.z;
       }
     }
+    if (this.limp > 0 && this.body === 'up' && !this.frozen && !STRIKE[this.act]) {
+      // Staggers sideways, catches itself, staggers back.
+      const w = Math.sin(g.time * 1.3 + this.seed * 3) + 0.6 * Math.sin(g.time * 2.9 + this.seed);
+      const step = w * 0.32 * this.limp * dt;
+      const s = g.nav.slide(this.pos.x, this.pos.z, Math.cos(this.yaw) * step, -Math.sin(this.yaw) * step, 0.12);
+      this.pos.x = s.x;
+      this.pos.z = s.z;
+    }
     if (want < 0.3 || !this.near(this.mark, 0.45)) {
       this.mark = { x: this.pos.x, z: this.pos.z };
       this.jam = 0;
@@ -553,7 +585,7 @@ export class Character {
     else if (this.body === 'down' && this.hurtT <= 0 && (this.flying || this.held > 0)) e = 'shock';
     else if (this.hurtT > 0 || this.body === 'down') e = 'hurt';
     else if (this.act === 'twitch' && this.eyes) e = 'wrong';
-    else if (this.talking && Math.sin(g.time * 26) > 0) e = this.mood === 'angry' ? 'angry' : 'talk';
+    else if (this.talking && !this.tells.mute && Math.sin(g.time * 26) > 0) e = this.mood === 'angry' ? 'angry' : 'talk';
     else if (this.mood === 'angry' || this.stance === 'fight') e = 'angry';
     // Bruises come up as they take a beating, and stay.
     const left = this.hp / this.maxHp;

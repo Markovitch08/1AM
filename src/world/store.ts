@@ -7,7 +7,7 @@ import { age, asphaltTexture, ceilingTexture, floorTexture, matGlow, matProp, uv
 import { Panel, wrap } from '../core/ui';
 import { clamp, damp, lerp, rand, type V3 } from '../core/util';
 import { glow, lit } from './light';
-import { COOLER, COUNTERS, CUPBOARD, DOOR, GONDOLAS, LAMPS, ROOM, TOP, type Rect } from './layout';
+import { COOLER, COUNTERS, CUPBOARD, DOOR, GONDOLAS, LAMPS, ROOM, SHAFT, TOP, type Rect } from './layout';
 
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
 const WALL_H = 2.5;
@@ -441,22 +441,33 @@ export class Store {
     // The kitchen one is hollow behind its double doors.
     const K = COUNTERS.kitchen;
     const C0 = CUPBOARD;
-    parts.push(at(box(K.w + 0.02, 0.05, K.d + 0.02, top, 0.02), K.x, TOP - 0.025, K.z));
-    P.staticBox(K.x, (TOP + C0.y1) / 2, K.z, K.w, TOP - C0.y1, K.d, 0.9);
+    const [kx0, kx1, kz0, kz1] = [K.x - K.w / 2, K.x + K.w / 2, K.z - K.d / 2, K.z + K.d / 2];
+    const back2 = kz1 - 0.03;
     const carcass = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, collide = true) => {
       parts.push(at(box(x1 - x0, y1 - y0, z1 - z0, [0x3a3f3c, 0x8b979b]), (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
       if (collide) P.staticBox((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, x1 - x0, y1 - y0, z1 - z0, 0.9);
     };
-    carcass(K.x - K.w / 2 + 0.03, C0.x0, 0.05, TOP - 0.05, 3.43, 3.97);
-    carcass(C0.x1, K.x + K.w / 2 - 0.03, 0.05, TOP - 0.05, 3.43, 3.97);
-    carcass(C0.x0, C0.x1, C0.y1, TOP - 0.05, 3.43, 3.97, false);
-    carcass(C0.x0, C0.x1, 0.02, C0.y0, 3.43, 3.97);
-    carcass(C0.x0, C0.x1, C0.y0, C0.y1, C0.z1, 3.97);
+    // The worktop goes round the shaft the machines ride in.
+    const H = SHAFT;
+    for (const [x0, x1, z0, z1] of [[kx0, H.x0, kz0, kz1], [H.x1, kx1, kz0, kz1], [H.x0, H.x1, kz0, H.z0], [H.x0, H.x1, H.z1, kz1]]) {
+      parts.push(at(box(x1 - x0 + 0.004, 0.05, z1 - z0 + 0.01, top), (x0 + x1) / 2, TOP - 0.025, (z0 + z1) / 2));
+      P.staticBox((x0 + x1) / 2, (TOP + C0.y1) / 2, (z0 + z1) / 2, x1 - x0, TOP - C0.y1, z1 - z0, 0.9);
+    }
+    const face = kz0 + 0.03;
+    carcass(kx0 + 0.03, C0.x0, 0.05, TOP - 0.05, face, back2);
+    carcass(C0.x1, H.x0, 0.05, TOP - 0.05, face, back2);
+    carcass(H.x1, kx1 - 0.03, 0.05, TOP - 0.05, face, back2);
+    // In front of the shaft, and its floor.
+    carcass(H.x0, H.x1, 0.05, TOP - 0.05, kz0 + 0.005, H.z0);
+    carcass(H.x0, H.x1, 0.02, 0.12, H.z0, back2);
+    carcass(C0.x0, C0.x1, C0.y1, TOP - 0.05, face, back2, false);
+    carcass(C0.x0, C0.x1, 0.02, C0.y0, face, back2);
+    carcass(C0.x0, C0.x1, C0.y0, C0.y1, C0.z1, back2);
     g.nav.add({ ...K });
-    parts.push(at(box(5.2, 0.1, 0.03, 0xef6a3d), 0, 0.62, COUNTERS.front.z - 0.31));
-    parts.push(at(box(5.2, 0.05, 0.03, 0xf3c51b), 0, 0.52, COUNTERS.front.z - 0.31));
+    parts.push(at(box(3.5, 0.1, 0.03, 0xef6a3d), 0, 0.62, COUNTERS.front.z - 0.31));
+    parts.push(at(box(3.5, 0.05, 0.03, 0xf3c51b), 0, 0.52, COUNTERS.front.z - 0.31));
     // Stainless splashback behind the kitchen counter.
-    parts.push(at(box(4.4, 0.55, 0.02, 0xa9b6ba), -0.2, TOP + 0.3, R.z1 - 0.08));
+    parts.push(at(box(3.46, 0.55, 0.02, 0xa9b6ba), 0, TOP + 0.3, R.z1 - 0.08));
 
     // Drinks cooler: a lit, open-fronted cabinet.
     const c = COOLER;
@@ -483,7 +494,7 @@ export class Store {
     g.scene.add(this.tubes);
 
     // Menu fascia over the pit, seen from the shop side and from below.
-    parts.push(at(box(4.6, 0.34, 0.06, 0xef6a3d, 0.02), 0, 2.72, 1.4));
+    parts.push(at(box(3.7, 0.34, 0.06, 0xef6a3d, 0.02), 0, 2.72, 1.4));
     const mesh = new THREE.Mesh(merge(...parts), matProp);
     mesh.castShadow = mesh.receiveShadow = true;
     g.scene.add(mesh);
@@ -706,21 +717,21 @@ export class Store {
       });
       age(c, w, h);
     });
-    how.mesh.position.set(-1.05, 1.98, ROOM.z1 - 0.09);
+    how.mesh.position.set(-2.15, 1.85, ROOM.z1 - 0.09);
     how.mesh.rotation.y = Math.PI;
     g.scene.add(how.mesh);
 
-    this.incident.mesh.position.set(1.0, 2.1, ROOM.z1 - 0.09);
+    this.incident.mesh.position.set(1.85, 2.05, ROOM.z1 - 0.09);
     this.incident.mesh.rotation.y = Math.PI;
     g.scene.add(this.incident.mesh);
     this.setIncident(0, 'opening day');
 
-    const fas = new Panel(4.4, 0.28, 1024, 65);
+    const fas = new Panel(3.55, 0.28, 830, 65);
     fas.draw((c, w, h) => {
       c.fillStyle = '#ef6a3d';
       c.fillRect(0, 0, w, h);
       c.fillStyle = '#fff';
-      c.font = '34px Bungee';
+      c.font = '28px Bungee';
       c.textBaseline = 'middle';
       c.textAlign = 'center';
       c.fillText('HOT FOOD  \u2022  COLD FOOD  \u2022  WE SEE YOU  \u2022  FOOD', w / 2, h / 2 + 2);

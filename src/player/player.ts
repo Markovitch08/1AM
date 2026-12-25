@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { g } from '../core/ctx';
 import { L } from '../core/physics';
 import { clamp, damp, dist2, inBox, smooth, UP, type V3 } from '../core/util';
-import type { Swing } from '../world/swing';
+import type { Pullable } from '../world/lift';
 import type { Item } from '../world/items';
 import { inPit, SPAWN, VAULTS, type Rect } from '../world/layout';
 import { Hand } from './hand';
@@ -514,13 +514,13 @@ export class Player {
       const a = along(b.pos);
       if (a.t < 2.6 && a.off < b.radius * 0.75) return { t: 'button', ref: b, p: b.pos, name: b.hint };
     }
-    let door: Swing | null = null;
+    let door: Pullable | null = null;
     let dt = 2.6;
     for (const s of g.stations.doors) {
       const t = s.hit(o, d);
       if (t !== null && t < dt) [door, dt] = [s, t];
     }
-    const swing = door && ({ t: 'door', ref: door, p: o.clone().addScaledVector(d, dt), name: `${door.open ? 'close' : 'open'} ${door.name}` } as const);
+    const swing = door && ({ t: 'door', ref: door, p: o.clone().addScaledVector(d, dt), name: `${door.verb} ${door.name}` } as const);
     // A shut door is in front of whatever is behind it.
     if (swing && !door!.open) return swing;
     let best: Item | null = null;

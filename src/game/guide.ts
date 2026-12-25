@@ -248,12 +248,13 @@ export class Guide {
     const full = this.loose('cup', (i) => i.fill === r.fill && i.level > 0.45);
     const pouring = g.stations.pouring;
     if (full && (full.held || !pouring)) return this.toMat(full, r.fill!, skill);
+    if (!g.stations.lift.which) return { text: 'PULL THE LEVER', at: { x: SPOT.lever.x, y: TOP + 0.42, z: SPOT.lever.z }, skill };
     const tap = g.stations.buttons.find((b) => b.hint === r.fill)!;
     const cup = full ?? this.loose('cup', (i) => i.level < 0.1 || pouring);
     if (!cup) return this.bin('cup', skill);
-    const under = Math.hypot(cup.pos.x - (SPOT.dispenser.x - 0.16), cup.pos.z - tap.pos.z) < 0.1;
+    const under = Math.hypot(cup.pos.x - tap.pos.x, cup.pos.z - (SPOT.dispenser.z - 0.16)) < 0.1;
     if (under) return pouring ? { text: 'WAIT FOR IT', at: cup.pos, skill } : { text: 'PRESS THE BUTTON', at: tap.pos, skill };
-    if (cup.held) return { text: `HOLD IT UNDER THE ${{ coffee: 'BROWN', cola: 'RED', slush: 'BLUE' }[r.fill!]} TAP`, at: { x: SPOT.dispenser.x - 0.16, y: TOP + 0.1, z: tap.pos.z }, skill };
+    if (cup.held) return { text: `HOLD IT UNDER THE ${{ coffee: 'BROWN', cola: 'RED', slush: 'BLUE' }[r.fill!]} TAP`, at: { x: tap.pos.x, y: TOP + 0.1, z: SPOT.dispenser.z - 0.16 }, skill };
     return { text: 'PICK UP THE CUP', at: cup.pos, skill };
   }
 
